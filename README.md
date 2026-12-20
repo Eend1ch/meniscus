@@ -2,6 +2,8 @@
 
 Liquid-glass drops you can drag, merge and tear. Raw WebGL2 + SDF shaders, no libraries.
 
+**Live:** [eend1ch.github.io/meniscus](https://eend1ch.github.io/meniscus/)
+
 ![A glass drop over the Type clock is pulled into a thread that tears, then carried back to merge](docs/hero.gif)
 
 <sub>Real capture of the app, stepped at 20 fps in headless Chromium with a software GPU (`npm run capture:hero`).</sub>
@@ -34,6 +36,8 @@ npm run build
 ```
 
 `npm test` runs the unit tests (physics and quality profiles). `npm run verify` runs the browser matrix and `npm run capture:hero` records the GIF frames; both need [Playwright](https://playwright.dev/) and a running dev or preview server.
+
+Every push to `main` runs the tests, builds the site and deploys it to GitHub Pages (`.github/workflows/pages.yml`).
 
 ## Controls
 
@@ -96,7 +100,7 @@ None of these is a real GPU or a real phone, and Playwright's WebKit is not Safa
 - The camera background needs HTTPS and permission. Photos are scaled to at most 4096 px on the long side.
 - In the CSS version the drops can be thrown, but they do not bend light, merge or tear.
 
-**Check by hand on a real phone** (iOS Safari 15+ and Android Chrome):
+**Check by hand on a real phone** (iOS Safari 15+ and Android Chrome), on the live site, which is served over HTTPS so the camera works:
 
 1. The opening frame rate and the rung reached: open the debug panel (long-press the theme button) and read its stats line. It should settle without stepping down every few seconds.
 2. Five minutes of dragging, then the same reading: heat may lower the rung, and it should not drop to "minimum" on a recent phone.

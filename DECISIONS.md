@@ -157,3 +157,8 @@ Each entry: what was decided, then why.
   Why: real output of the production build, not mock-ups.
 - **Float render targets are required; a WebGL2 device without them gets the CSS version with its own message.**
   Why: the field holds signed distances in CSS px, so the old 8-bit path would have drawn broken glass instead of degrading.
+
+## Publishing
+
+- **GitHub Pages deploys from a workflow on every push to main: tests, build, then the `dist` artifact.**
+  Why: HTTPS hosting lets anyone try it and makes the camera and real-phone checks possible; the relative base already serves from `/meniscus/`.
