@@ -66,7 +66,7 @@ export function packDropMaterial(p: Params, out = new Float32Array(32)): Float32
     p.brightness, p.fresnel, p.reflection, p.spill,
     p.specular, p.roughness, p.rimLight, p.glow,
     p.metal, p.film, p.edgeDark, p.scatter,
-    p.crown, 0, 0, 0,
+    0, 0, 0, 0,
   ]);
   return out;
 }

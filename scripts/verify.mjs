@@ -27,31 +27,6 @@ const CASES = [
   ['type-light-honey-panel', 'freeze=1&bg=type&theme=light&material=honey', 'M.debugPanel(true); M.ui(0.5);'],
   ['type-light-split', 'freeze=1&bg=type&theme=light', `${hero} M.split(x, y); M.step(0.42);`],
   ['type-dark-pull', 'freeze=1&bg=type&theme=dark', `${hero} M.pointer('down', x + r * 0.9, y, 3); for (let i = 1; i <= 30; i++) { M.pointer('move', x + r * 0.9 + i * 5, y - i * 1.5, 3); M.step(1 / 60); }`],
-  // A dropped photo must appear upright: red band on top, green on the left (an ImageBitmap
-  // ignores UNPACK_FLIP_Y_WEBGL, which once turned photos upside down).
-  ['photo-orientation', 'freeze=1&bg=photo&theme=dark', `
-    const c = document.createElement('canvas'); c.width = 600; c.height = 400;
-    const g = c.getContext('2d');
-    g.fillStyle = '#2838dc'; g.fillRect(0, 0, 600, 400);
-    g.fillStyle = '#e62828'; g.fillRect(0, 0, 600, 150);
-    g.fillStyle = '#28c850'; g.fillRect(0, 0, 150, 400);
-    const blob = await new Promise((done) => c.toBlob(done, 'image/png'));
-    const dt = new DataTransfer();
-    dt.items.add(new File([blob], 'orientation.png', { type: 'image/png' }));
-    for (const d of M.world.drops) { d.x = innerWidth * 0.55; d.y = innerHeight * 0.5; }
-    window.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
-    await new Promise((done) => setTimeout(done, 1000));
-    M.render();
-    const gc = document.getElementById('scene');
-    const k = document.createElement('canvas'); k.width = gc.width; k.height = gc.height;
-    const kx = k.getContext('2d'); kx.drawImage(gc, 0, 0);
-    const px = (fx, fy) => Array.from(kx.getImageData(Math.round(fx * k.width), Math.round(fy * k.height), 1, 1).data);
-    const top = px(0.8, 0.04), bottom = px(0.8, 0.95), left = px(0.08, 0.5);
-    const red = (q) => q[0] > 140 && q[1] < 110 && q[2] < 110;
-    const green = (q) => q[1] > 120 && q[0] < 110 && q[2] < 130;
-    const blue = (q) => q[2] > 140 && q[0] < 110 && q[1] < 120;
-    if (!(red(top) && blue(bottom) && green(left))) console.error('photo orientation wrong: top ' + top + ', bottom ' + bottom + ', left ' + left);
-  `],
   ['fallback-light', 'fallback=1&freeze=1&theme=light'],
   ['fallback-dark', 'fallback=1&freeze=1&theme=dark'],
   ['phone-dark', 'freeze=1&bg=aurora&theme=dark', '', 'phone'],

@@ -323,9 +323,9 @@ function photoScene(): PhotoScene {
       const upload = (src: TexImageSource, w: number, h: number, mips: boolean) => {
         if (!tex) tex = gl.createTexture();
         gl.bindTexture(gl.TEXTURE_2D, tex);
-        // Uploaded top row first, never flipped: WebGL ignores UNPACK_FLIP_Y_WEBGL for an ImageBitmap,
-        // so a flip here turned bitmaps and canvases opposite ways. The shader flips every source.
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, src);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
         if (mips) gl.generateMipmap(gl.TEXTURE_2D);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
