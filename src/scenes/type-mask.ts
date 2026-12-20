@@ -1,6 +1,8 @@
 // Lays out the Type background into a Canvas2D coverage mask:
 // red = giant clock numerals, green = small text, blue = graduations and rules.
 
+import { NO_INSET, type Insets } from '../ui/safe-area';
+
 export const FONT_STACK = `-apple-system, BlinkMacSystemFont, 'Segoe UI Variable Display', 'Segoe UI', Roboto, Inter, 'Helvetica Neue', Arial, sans-serif`;
 export const TEXT_STACK = `-apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Roboto, Inter, 'Helvetica Neue', Arial, sans-serif`;
 
@@ -21,7 +23,7 @@ function setSpacing(ctx: CanvasRenderingContext2D, em: string) {
   if ('letterSpacing' in ctx) (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = em;
 }
 
-export function drawTypeMask(canvas: HTMLCanvasElement, wCss: number, hCss: number, scale: number, layout: TypeLayout) {
+export function drawTypeMask(canvas: HTMLCanvasElement, wCss: number, hCss: number, scale: number, layout: TypeLayout, inset: Insets = NO_INSET) {
   const W = Math.max(1, Math.round(wCss * scale));
   const H = Math.max(1, Math.round(hCss * scale));
   if (canvas.width !== W || canvas.height !== H) {
@@ -38,6 +40,21 @@ export function drawTypeMask(canvas: HTMLCanvasElement, wCss: number, hCss: numb
 
   const portrait = hCss > wCss * 1.15;
   const margin = Math.round(Math.max(20, Math.min(wCss, hCss) * 0.045));
+  // Everything is set inside the safe area: clear of the notch, the rounded corners, the home
+  // indicator and the status bar of a home-screen app. All insets are zero on desktop.
+  const left = inset.l;
+  const right = wCss - inset.r;
+  const safeW = right - left;
+  const safeH = hCss - inset.t - inset.b;
+  const small = Math.max(12, Math.min(15, wCss / 90));
+  // The reading line keeps clear of the toolbar (56 px tall, 18 px above the bottom inset). Only short
+  // landscape screens, phones on their side, need the lift; the numerals then fit above its caption.
+  const barTop = hCss - inset.b - 74;
+  const ryAt = inset.t + safeH * (portrait ? 0.7 : 0.8);
+  const lifted = ryAt > barTop - 16;
+  const ry = Math.round(lifted ? barTop - 16 : ryAt);
+  const fitTop = inset.t + margin + small + 10;
+  const fitBottom = ry - 10 - small - 10;
 
   // --- Giant numerals (red). Tabular layout: each digit centered in a fixed cell.
   ctx.fillStyle = 'rgb(255,0,0)';
@@ -48,10 +65,10 @@ export function drawTypeMask(canvas: HTMLCanvasElement, wCss: number, hCss: numb
   const colonW = ctx.measureText(':').width;
   const cellsWide = portrait ? 2 : 4;
   const unit = digitW * cellsWide + (portrait ? 0 : colonW * 0.9);
-  const targetW = wCss - margin * 2;
+  const targetW = safeW - margin * 2;
   let size = (probe * targetW) / unit;
   const lineH = size * 0.84;
-  const maxBlockH = hCss * (portrait ? 0.54 : 0.6);
+  const maxBlockH = lifted ? Math.max(1, fitBottom - fitTop) : safeH * (portrait ? 0.54 : 0.6);
   const blockH = lineH * (lines.length - 1) + size * 0.73;
   if (blockH > maxBlockH) size *= maxBlockH / blockH;
   ctx.font = `760 ${size}px ${FONT_STACK}`;
@@ -60,11 +77,12 @@ export function drawTypeMask(canvas: HTMLCanvasElement, wCss: number, hCss: numb
   const colw = (colonW * size) / probe * 0.9;
   const capH = size * 0.73;
   const totalH = capH + (lines.length - 1) * size * 0.84;
-  let baseY = hCss * (portrait ? 0.42 : 0.52) - totalH / 2 + capH;
+  const centerY = lifted ? (fitTop + fitBottom) / 2 : inset.t + safeH * (portrait ? 0.42 : 0.52);
+  let baseY = centerY - totalH / 2 + capH;
   for (const line of lines) {
     const widths = line.split('').map((ch) => (ch === ':' ? colw : cw));
     const total = widths.reduce((a, b) => a + b, 0);
-    let x = (wCss - total) / 2;
+    let x = left + (safeW - total) / 2;
     line.split('').forEach((ch, i) => {
       const gw = ctx.measureText(ch).width;
       ctx.fillText(ch, x + (widths[i] - gw) / 2, baseY - (ch === ':' ? size * 0.04 : 0));
@@ -75,9 +93,9 @@ export function drawTypeMask(canvas: HTMLCanvasElement, wCss: number, hCss: numb
 
   // --- Graduations along the left edge (blue): minor ticks every 8 px, labels every 40 px.
   ctx.fillStyle = 'rgb(0,0,255)';
-  const gx = margin * 0.6;
-  const top = margin * 2.2;
-  const bottom = hCss - margin * 2.2;
+  const gx = left + margin * 0.6;
+  const top = inset.t + margin * 2.2;
+  const bottom = hCss - inset.b - margin * 2.2;
   const step = 8;
   const px = 1 / scale;
   ctx.font = `500 10px ${TEXT_STACK}`;
@@ -91,12 +109,10 @@ export function drawTypeMask(canvas: HTMLCanvasElement, wCss: number, hCss: numb
   ctx.fillRect(gx, top, Math.max(px, 1), bottom - top);
 
   // A hairline reading line across the sheet, as on a measuring cylinder.
-  const ry = Math.round(hCss * (portrait ? 0.7 : 0.8));
-  ctx.fillRect(gx + 30, ry, wCss - gx - 30 - margin, Math.max(px, 1));
+  ctx.fillRect(gx + 30, ry, right - gx - 30 - margin, Math.max(px, 1));
 
   // --- Small text (green).
   ctx.fillStyle = 'rgb(0,255,0)';
-  const small = Math.max(12, Math.min(15, wCss / 90));
   ctx.font = `600 ${small}px ${TEXT_STACK}`;
   setSpacing(ctx, '0px');
   const tx = gx + 64;
@@ -107,15 +123,16 @@ export function drawTypeMask(canvas: HTMLCanvasElement, wCss: number, hCss: numb
   ctx.font = `500 ${small}px ${TEXT_STACK}`;
   const wB = ctx.measureText(capB).width;
   ctx.textAlign = 'right';
-  ctx.fillText(layout.date, wCss - margin, margin + small);
+  ctx.fillText(layout.date, right - margin, inset.t + margin + small);
   // Side by side when they fit, otherwise the second caption drops below the reading line.
-  const fits = tx + wA + 24 <= wCss - margin - wB;
-  ctx.fillText(capB, wCss - margin, fits ? ry - 10 : ry + small + 9);
+  const fits = tx + wA + 24 <= right - margin - wB;
+  ctx.fillText(capB, right - margin, fits ? ry - 10 : ry + small + 9);
   ctx.textAlign = 'left';
 
   const bodySize = Math.max(13, Math.min(16, wCss / 80));
   const lead = bodySize * 1.42;
-  // Keep the body clear of the toolbar, which sits centred at the bottom (about 340 px wide).
+  // Keep the body clear of the toolbar, which sits centred at the bottom (about 340 px wide), above
+  // the home indicator.
   let bodyW = 0;
   BODY.forEach((line, i) => {
     ctx.font = `${i === 0 ? 650 : 430} ${bodySize}px ${TEXT_STACK}`;
@@ -123,7 +140,7 @@ export function drawTypeMask(canvas: HTMLCanvasElement, wCss: number, hCss: numb
   });
   const barHalf = 190;
   const underBar = tx + bodyW > wCss / 2 - barHalf && tx < wCss / 2 + barHalf;
-  const bodyBottom = underBar ? hCss - 112 : hCss - margin - 4;
+  const bodyBottom = underBar ? hCss - inset.b - 112 : hCss - inset.b - margin - 4;
   let by = bodyBottom - lead * (BODY.length - 1);
   // Short landscape screens have no room under the reading line: the body is left out.
   const clear = by - bodySize >= ry + (fits ? 16 : small + 24);

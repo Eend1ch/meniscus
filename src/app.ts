@@ -5,6 +5,7 @@ import { MaterialMorph, materialById, materialTarget, MATERIALS } from './materi
 import { assignParams, defaultParams, PARAM_KEYS, type ParamKey, type Params } from './params';
 import { lightVector } from './render/optics';
 import { Renderer, SCENE_VEC4 } from './render/renderer';
+import { safeInsets } from './ui/safe-area';
 import { createScenes, type PhotoScene, type SceneDef } from './scenes/scenes';
 import { detectDevice, QUALITY_KEYS, QualityController, startRung, type DeviceClass } from './quality';
 import { radiusOf, World } from './sim/world';
@@ -475,7 +476,7 @@ export class App {
     const wCss = Math.max(1, rect.width);
     const hCss = Math.max(1, rect.height);
     const dpr = Math.min(window.devicePixelRatio || 1, this.params.dprCap) * this.params.renderScale;
-    this.renderer.resize(wCss, hCss, dpr, this.params.fieldScale, this.params.shadowRes);
+    this.renderer.resize(wCss, hCss, dpr, this.params.fieldScale, this.params.shadowRes, safeInsets());
     this.quality?.settle(performance.now());
     this.world.bounds = { w: wCss, h: hCss };
     this.toolbar?.layout();

@@ -9,7 +9,8 @@ uniform sampler2D uMask;
 uniform vec3 uPaper;
 uniform vec3 uInk;
 uniform vec3 uRed;
-uniform vec4 uGrid;      // margin, column width, gutter, baseline
+uniform vec4 uFrame;     // framed area in CSS px: left, top, right, bottom (inside the safe area)
+uniform vec4 uGrid;      // column width, gutter, baseline, unused
 uniform vec4 uCols;      // column count, rule y, rule height, unused
 uniform vec4 uDisc;      // cx, cy, r, unused
 uniform vec3 uAlpha;     // baseline, column, frame line strength
@@ -26,12 +27,11 @@ void main() {
   vec2 uv = gl_FragCoord.xy / uRes;
   vec4 m = texture(uMask, uv);
   float k = ppc();
-  float margin = uGrid.x;
-  float colW = uGrid.y;
-  float gut = uGrid.z;
-  float base = uGrid.w;
-  vec2 lo = vec2(margin);
-  vec2 hi = uViewCss - margin;
+  float colW = uGrid.x;
+  float gut = uGrid.y;
+  float base = uGrid.z;
+  vec2 lo = uFrame.xy;
+  vec2 hi = uFrame.zw;
   bool inside = all(greaterThan(p, lo - 0.5)) && all(lessThan(p, hi + 0.5));
 
   vec3 col = uPaper;
@@ -52,10 +52,10 @@ void main() {
   // Hairlines: baseline grid, column edges, frame.
   float lines = 0.0;
   if (inside) {
-    float yb = mod(p.y - margin + 0.5 * base, base) - 0.5 * base;
+    float yb = mod(p.y - lo.y + 0.5 * base, base) - 0.5 * base;
     lines = max(lines, lineCov(yb * k, 1.0) * uAlpha.x);
     float pitch = colW + gut;
-    float xc = p.x - margin;
+    float xc = p.x - lo.x;
     float cell = floor(xc / pitch);
     if (cell >= 0.0 && cell < uCols.x) {
       float fx = xc - cell * pitch;

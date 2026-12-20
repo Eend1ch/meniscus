@@ -104,7 +104,7 @@ None of these is a real GPU or a real phone, and Playwright's WebKit is not Safa
 
 1. The opening frame rate and the rung reached: open the debug panel (long-press the theme button) and read its stats line. It should settle without stepping down every few seconds.
 2. Five minutes of dragging, then the same reading: heat may lower the rung, and it should not drop to "minimum" on a recent phone.
-3. Scrolling the URL bar away and back, and rotating the phone: the canvas must refit with no gap, stretch or blur, and the toolbar must stay clear of the notch and the home indicator.
+3. Scrolling the URL bar away and back, and rotating the phone: the canvas must refit with no gap, stretch or blur, and the toolbar must stay clear of the notch and the home indicator. In landscape, and from a Home Screen bookmark, the poster text (date, scale, column numbers) must stay out of the notch, the rounded corners and the status bar. The first-visit hint must hide the poster's date completely, with no word showing at its end.
 4. Pinch, double-tap zoom and pull-to-refresh must not move the page. Double-tap on a drop splits it; double-tap on empty space pours a new one.
 5. Every tool and menu item is easy to hit with a thumb (44 px). Menus open and close cleanly, and drops bounce off the open menu.
 6. Camera: the permission prompt, a muted inline picture (no fullscreen player), the front camera mirrored.

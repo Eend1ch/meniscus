@@ -11,6 +11,7 @@ import photoFrag from '../shaders/bg-photo.frag?raw';
 import { drawGridMask, gridLayout } from './grid-mask';
 import { clockString, dateString, drawTypeMask, FONT_STACK, TEXT_STACK } from './type-mask';
 import type { IconName } from '../ui/icons';
+import { insetKey, type Insets } from '../ui/safe-area';
 
 export interface SceneContext {
   gl: GL;
@@ -18,6 +19,8 @@ export interface SceneContext {
   wCss: number;
   hCss: number;
   pxPerCss: number;
+  /** Safe-area insets in CSS px (notch, rounded corners, home indicator). */
+  inset: Insets;
   theme: number;
   time: number;
   /** Fixed clock for deterministic captures. */
@@ -81,7 +84,7 @@ function typeScene(): SceneDef {
   const layoutKey = (ctx: SceneContext) => {
     const now = new Date();
     const clock = ctx.clock ?? clockString(now);
-    return { clock, date: dateString(now), key: `${ctx.wCss}x${ctx.hCss}@${ctx.pxPerCss}:${clock}` };
+    return { clock, date: dateString(now), key: `${ctx.wCss}x${ctx.hCss}@${ctx.pxPerCss}:${clock}:${insetKey(ctx.inset)}` };
   };
   return {
     id: 'type',
@@ -98,7 +101,7 @@ function typeScene(): SceneDef {
       const l = layoutKey(ctx);
       if (l.key !== mask.key || !mask.tex) {
         mask.key = l.key;
-        drawTypeMask(mask.canvas, ctx.wCss, ctx.hCss, ctx.pxPerCss, { clock: l.clock, date: l.date });
+        drawTypeMask(mask.canvas, ctx.wCss, ctx.hCss, ctx.pxPerCss, { clock: l.clock, date: l.date }, ctx.inset);
         mask.upload(gl);
       }
       const t = ctx.theme;
@@ -129,8 +132,8 @@ function gridScene(): SceneDef {
     rate: 0,
     bind(ctx) {
       const { gl, prog } = ctx;
-      const L = gridLayout(ctx.wCss, ctx.hCss);
-      const key = `${ctx.wCss}x${ctx.hCss}@${ctx.pxPerCss}`;
+      const L = gridLayout(ctx.wCss, ctx.hCss, ctx.inset);
+      const key = `${ctx.wCss}x${ctx.hCss}@${ctx.pxPerCss}:${insetKey(ctx.inset)}`;
       if (key !== mask.key || !mask.tex) {
         mask.key = key;
         drawGridMask(mask.canvas, ctx.wCss, ctx.hCss, ctx.pxPerCss, L);
@@ -140,7 +143,8 @@ function gridScene(): SceneDef {
       themed(prog, 'uPaper', '#eeede8', '#0b0b0c', t);
       themed(prog, 'uInk', '#121315', '#ecebe6', t);
       themed(prog, 'uRed', '#ee3a22', '#ff4a2c', t);
-      prog.f4('uGrid', L.margin, L.colW, L.gutter, L.base);
+      prog.f4('uFrame', L.frame[0], L.frame[1], L.frame[2], L.frame[3]);
+      prog.f4('uGrid', L.colW, L.gutter, L.base, 0);
       prog.f4('uCols', L.cols, L.ruleY, L.ruleH, 0);
       prog.f4('uDisc', L.disc[0], L.disc[1], L.disc[2], 0);
       prog.f3('uAlpha', 0.075 - 0.04 * t, 0.15 - 0.06 * t, 0.32 - 0.12 * t);

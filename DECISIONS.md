@@ -82,6 +82,8 @@ Each entry: what was decided, then why.
   Why: the dark Aurora glows and the light one prints like a riso poster; inversion looks cheap.
 - **Background text is laid out around the toolbar zone and drops what does not fit.**
   Why: phones in portrait and landscape have no room for the Type body copy.
+- **The Grid poster's text sits on its 8 px baseline grid, counted from the top of the frame; captions lead 16 px.**
+  Why: the poster says "an 8 px baseline", and the headline and captions were 2 to 4 px off it. Narrow columns let the issue number take the place of the last column numbers.
 
 ## Interface
 - **The toolbar, menus and hint are glass drawn by WebGL under transparent HTML.**
@@ -134,6 +136,12 @@ Each entry: what was decided, then why.
   Why: rule 7.
 - **Every parameter can be set from the URL, plus `t`, `seed`, `clock`, `theme` and `freeze`.**
   Why: captures and pixel checks are repeatable.
+- **The poster backgrounds set their text inside the safe-area insets, read from a probe element.**
+  Why: canvas drawing cannot use env(); in landscape and in Home Screen mode the scale, the date and the grid would sit under the notch or the status bar.
+- **On screens up to 720 px the first-visit hint spans the width; at 320 px it shrinks to 12 px, and on fold cover screens it takes one phrase per line.**
+  Why: a centred pill cut the Type poster's date and left a fragment outside it; full width hides it wholly under the frost, and phrases never break inside.
+- **On short landscape screens the reading line lifts clear of the toolbar and the numerals fit between the date and its caption.**
+  Why: on a phone on its side the line ran into the bar's top edge; taller screens keep their layout unchanged.
 - **Headless verification uses Chromium with SwiftShader WebGL2.**
   Why: it renders the real shaders. WebKit and Firefox are attempted from the official Playwright image.
 

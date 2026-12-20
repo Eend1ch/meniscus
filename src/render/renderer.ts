@@ -6,6 +6,7 @@ import {
 } from '../gl/core';
 import type { Params } from '../params';
 import type { SceneDef } from '../scenes/scenes';
+import { NO_INSET, type Insets } from '../ui/safe-area';
 import commonGlsl from '../shaders/common.glsl?raw';
 import sceneGlsl from '../shaders/scene.glsl?raw';
 import bgCommonGlsl from '../shaders/bg-common.glsl?raw';
@@ -77,6 +78,8 @@ export class Renderer {
   wCss = 1;
   hCss = 1;
   pxPerCss = 1;
+  /** Safe-area insets in CSS px; the poster backgrounds keep their text inside them. */
+  inset: Insets = NO_INSET;
   canvasW = 1;
   canvasH = 1;
 
@@ -116,8 +119,11 @@ export class Renderer {
     this.bgDirty = true;
   }
 
-  resize(wCss: number, hCss: number, pxPerCss: number, fieldScale: number, shadowRes = 0.5) {
+  resize(wCss: number, hCss: number, pxPerCss: number, fieldScale: number, shadowRes = 0.5, inset: Insets = NO_INSET) {
     const gl = this.gl;
+    const i0 = this.inset;
+    if (inset.t !== i0.t || inset.r !== i0.r || inset.b !== i0.b || inset.l !== i0.l) this.bgDirty = true;
+    this.inset = inset;
     const W = Math.max(1, Math.round(wCss * pxPerCss));
     const H = Math.max(1, Math.round(hCss * pxPerCss));
     const fw = Math.max(1, Math.round(W * fieldScale));
@@ -182,7 +188,7 @@ export class Renderer {
     prog.f1('uTheme', f.theme);
     prog.f1('uSeed', 17.0);
     prog.f1('uGrain', f.params.grain);
-    s.bind({ gl, prog, wCss: this.wCss, hCss: this.hCss, pxPerCss: this.pxPerCss, theme: f.theme, time: f.bgTime, clock: f.clock });
+    s.bind({ gl, prog, wCss: this.wCss, hCss: this.hCss, pxPerCss: this.pxPerCss, inset: this.inset, theme: f.theme, time: f.bgTime, clock: f.clock });
     drawFullscreen(gl, this.vao);
 
     // Cross-fade from the previous background.
@@ -241,7 +247,7 @@ export class Renderer {
     const wasFading = this.fadeT < 1;
     if (wasFading) this.fadeT = Math.min(1, this.fadeT + dtMs / Math.max(1, this.fadeMs));
     const themeChanged = Math.abs(f.theme - this.lastTheme) > 1e-4;
-    const ctx = { gl, prog: this.sceneProgram(f.scene), wCss: this.wCss, hCss: this.hCss, pxPerCss: this.pxPerCss, theme: f.theme, time: f.bgTime, clock: f.clock };
+    const ctx = { gl, prog: this.sceneProgram(f.scene), wCss: this.wCss, hCss: this.hCss, pxPerCss: this.pxPerCss, inset: this.inset, theme: f.theme, time: f.bgTime, clock: f.clock };
     if (sceneChanged && this.lastScene && this.fadeMs > 0 && !this.bgDirty) this.startFade();
     const frame = f.scene.animated ? Math.floor(f.bgTime * Math.max(1, f.scene.rate * p.bgRate)) : -1;
     const ticked = f.scene.animated && frame !== this.bgFrame;

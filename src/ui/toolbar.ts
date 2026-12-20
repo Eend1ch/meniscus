@@ -339,7 +339,17 @@ export class Toolbar {
   }
 
   showHint(text: string) {
-    this.hint.textContent = text;
+    // Phrases never break inside; on the narrowest screens each takes a line of its own (styles.css).
+    this.hint.replaceChildren(...text.split(' · ').flatMap((phrase, i) => {
+      const ph = document.createElement('span');
+      ph.className = 'hint-ph';
+      ph.textContent = phrase;
+      if (i === 0) return [ph];
+      const sep = document.createElement('span');
+      sep.className = 'hint-sep';
+      sep.textContent = ' · ';
+      return [sep, ph];
+    }));
     this.hint.classList.add('on');
     this.hintShown = true;
     this.measured = false;
