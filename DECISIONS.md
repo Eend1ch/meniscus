@@ -35,10 +35,22 @@ Each entry: what was decided, then why.
   Why: highlights roll off softly, gradients do not band, and wide-gamut screens get richer ink.
 - **Necks are span capsules with the seam-free profile f(a) = (n+1)aⁿ − n·aⁿ⁺¹, slope-limited radii and a far-field bound.**
   Why: zero slope at the waist and at the span ends leaves no crease where a neck meets a drop, and the bound keeps the SDF valid for steep stubs.
+- **A neck's distance to its axis is rounded within 0.8 of its waist (a C2 smooth |x|), and its far-field bound is a smooth max.**
+  Why: a plain capsule folds along its axis; with the height taken from the distance, every neck had a seam down its middle and threads looked like gables.
+- **The glass normal uses the field's own gradient, not a normalised one, plus the gradient of the local radius R (a third field target).**
+  Why: normalising restores the fold on the axis, and a neck is lower than its drops: without dh/dR the dip had no shading, so junctions looked flat and boxy.
+- **R in a neck follows the thickness it stands for: 2.2 × its radius, growing past the span's ends, never below the union depth, with smooth clamps.**
+  Why: a thin thread stands about as tall as it is wide, but a thread must not dent the drop it enters, nor a neck pull down a gap that a third drop already fills.
+- **Attributes blend over their own reach (2× the drop reach, 2.5× a neck's) with a C1 weight; necks scale distance by each half's mean slope.**
+  Why: R changed within a few px where a neck met a drop and drew stripes; a local scale bent the far field where an outline turns steeply, which pulled lines into the union.
 - **A half-res shadow pass shifts every shape toward the light by its own height.**
   Why: each drop and satellite casts its own tight shadow; one global offset doubled small beads.
 - **Small drops get a bevel capped at 0.72R and float lower.**
   Why: they keep a clear window instead of turning into all-rim marbles.
+- **A crown share of the height rises as a paraboloid over the whole drop: 0.7 for drops well under the capillary length, easing to `crown` (0.24) by 0.9 of it.**
+  Why: a flat top is a flat glass plate, so ruler labels under a drop looked printed on top of it. Small drops are domes, as real ones are; big drops keep the slab with a rim.
+- **A drop's field is rounded within half its radius of the centre: a smooth |x| radially, and the shape fades to the mean radius.**
+  Why: the fold at the centre was hidden by the flat top, but where two drops of different size blend, the height follows R and the fold showed as a dark mark.
 
 - **Background switches cross-fade through a snapshot of the old scene (450 ms).**
   Why: the glass refracts the new picture at once without a hard cut; reduced motion shortens it to 200 ms.
@@ -58,20 +70,36 @@ Each entry: what was decided, then why.
   Why: stable at any stiffness or frame rate, and deterministic for tests and captures.
 - **Shape modes n = 2, 3 with frequency ∝ R^-1.5 (Rayleigh).**
   Why: small drops quiver fast and big ones wobble slowly, which reads as surface tension.
+- **n = 2 is drawn as an exact ellipse of the same area; n = 3 stays below 0.075·e^(−4ε), the amplitude that would flatten the ellipse's flattest side.**
+  Why: the linear mode R(1 + ε cos 2φ) has straight sides at ε = 0.2 and caves in beyond: merged and bouncing drops looked like rounded rectangles.
+- **Shape damping is 0.14 + 0.9 × viscosity; merging is a critically damped pull to one centre, and completion passes on only 0.35 of the approach speed as a wobble.**
+  Why: a merged drop must round out within a fraction of a second with a slight wobble. Clear took 0.33 s and then quivered for over a second; Water swung to 0.23.
 - **Drops connect through bonds: a coalescence neck that opens over `mergeTime`, then a thread with conserved area.**
   Why: one model covers merging, stretching and tearing, and total area (drops, threads, stubs) is conserved to 1e-7.
 - **Coalescence inflates both drops so the union keeps its area (circle-lens fixed point).**
   Why: without it the peanut loses volume mid-merge and visibly shrinks.
-- **A thread tears when its waist falls below rS/`neckStretch` (24), leaving a satellite and two retracting stubs.**
-  Why: long glassy threads before pinch-off, as in Rayleigh–Plateau breakup; the satellite gives the tear a beat.
-- **Slow contact coalesces; an impact faster than `bounceSpeed` bounces with squash.**
-  Why: drops feel elastic when thrown and viscous when nudged.
+- **A thread tears when its waist falls below rS/`neckStretch` (12 for Clear, 8 Water, 50 Honey), leaving a satellite and two retracting stubs.**
+  Why: thin liquids pinch off soon, as in Rayleigh–Plateau breakup, so a pulled tendril detaches into a clean round drop; only honey draws long threads. The satellite gives the tear a beat.
+- **A drop that crosses a thread cuts it: the crossed liquid joins the drop, the ends snap back as stubs, no bond forms. Only droplets of 6 px or less, thinner than the thread, are absorbed into it.**
+  Why: a thread used to pass through other drops. Stringing the drop as a bead was tried and dropped: the bead's two threads chained drops together and dragged them into odd hourglasses.
+- **Slow contact coalesces; an impact faster than `bounceSpeed` (560 px/s for Clear) bounces with squash. Friction 0.85/s and bounciness 0.62 by default.**
+  Why: drops feel elastic when thrown and viscous when nudged; with the old friction and bounce they stopped short and stuck like objects.
+- **Merge times: Clear 0.2 s, Water 0.13, Mercury 0.1, Bubble 0.12, Honey 0.55.**
+  Why: two drops that touch should become one quickly; honey is slower, not stuck.
+- **Threads pinch by Rayleigh–Plateau: longer than π(1 + 10·viscosity²) × their width they are unstable, and the waist necks down over τ = 0.09 (w/6)^1.5 (1 + 12·viscosity²) s before it tears. A pulled tendril keeps a smaller reserve (0.35 r² instead of 0.6 r²).**
+  Why: the old rule tore only at a waist of r/24, so a water tendril stretched into a 47-unit rubber band; the old reserve kept it alive past pinch-off. Honey still draws long threads.
+- **A merging neck only fills the notch between the lobes: each half flares over about 1.5 waists and ends inside its circle at the circle's own half-width. A held tendril keeps its neck under 0.55 of its tip; thread-end and stub fillets scale with their flare; stubs taper to their tip.**
+  Why: spanning centre to centre at 0.9 of the smaller radius, the neck drew straight parallel walls (a tendril looked like a bulb on a tube), a collar where it met the larger drop, and stumps with tips wider than their middle.
+- **A finger landing on a drop dents it: an n = 2 squash and an n = 3 dimple along the touch direction.**
+  Why: the outline springs back, so a tap jiggles the drop instead of it acting like a solid object.
 - **Rim press pulls a tendril, centre press moves the drop, double tap splits a drop or spawns one.**
   Why: one pointer gives three distinct liquid gestures without modes.
 - **Split is a servo-driven division whose waist pinches as the halves part.**
   Why: it reads as a dividing cell and tears in about 0.8 s instead of stretching into a pill.
 - **The opening composition is a hero drop plus two companions on a diagonal.**
   Why: it shows at once that these are separate drops that can merge, while the type stays readable.
+- **The companions keep out of the Type poster's reading line, its captions and paragraph, and out of the hero's reach.**
+  Why: on phones a companion was seeded on the reading line; the line, bent along its lower rim, looked like a contact patch gluing it there.
 
 ## Backgrounds
 - **Six backgrounds: Type (live clock), Grid, Rings, Aurora, Bokeh, Photo or camera.**
@@ -82,6 +110,8 @@ Each entry: what was decided, then why.
   Why: the dark Aurora glows and the light one prints like a riso poster; inversion looks cheap.
 - **Background text is laid out around the toolbar zone and drops what does not fit.**
   Why: phones in portrait and landscape have no room for the Type body copy.
+- **The Type numerals always end above the reading line's caption.**
+  Why: in portrait the minutes came down over "Read at the bottom of the meniscus".
 - **The Grid poster's text sits on its 8 px baseline grid, counted from the top of the frame; captions lead 16 px.**
   Why: the poster says "an 8 px baseline", and the headline and captions were 2 to 4 px off it. Narrow columns let the issue number take the place of the last column numbers.
 
@@ -94,8 +124,12 @@ Each entry: what was decided, then why.
   Why: it reads as liquid flowing out of the bar, and text never floats outside the glass, even on slow frames.
 - **Boxes are unioned before drops, and drops meet them at the drops' own reach.**
   Why: the larger UI blend radius swallowed nearby drops into a menu.
+- **On drops the touch glow is a thin, faint glint along the edge, over a fingertip-sized area (0.8 r + 16 px, at most 96). The toolbar keeps its soft glow.**
+  Why: spread over the whole drop it read as a grey matte fill under the finger and greyed the other lobe of a merging pair.
 - **Menus get more tint and frost than the bar (a panel channel in the field).**
   Why: they carry text, which must stay legible over any background.
+- **The page cannot be text-selected and shows no long-press callout; only inputs and the JSON field opt back in.**
+  Why: on iPhone a long press on a menu selected its labels and raised Copy, Find and Translate over the glass.
 - **The bar and the open menu are obstacles in the physics.**
   Why: drops bounce off the glass furniture instead of sliding under it.
 - **Materials are presets over a subset of parameters, morphed over 0.6 s.**
@@ -108,6 +142,10 @@ Each entry: what was decided, then why.
   Why: pulling an edge and double-tapping are not discoverable otherwise, and repeat visitors do not need it.
 - **Photo and camera live in the background menu; the video is muted, playsinline and mirrored for the front camera.**
   Why: your own picture under glass is the most personal background, and mobile Safari needs those attributes.
+- **The camera asks for the rear lens (`facingMode` ideal `environment`); only a camera that is not rear-facing is mirrored.**
+  Why: on a phone you point the glass at the world; laptops fall back to their webcam, which stays a mirror.
+- **Photos and video are uploaded unflipped and flipped once in the shader.**
+  Why: WebGL ignores UNPACK_FLIP_Y_WEBGL for an ImageBitmap, so bitmaps came out upside down while the canvas path did not.
 
 ## Platform
 - **One quality ladder of eight rungs: the device class picks the start, measured frame time moves along it.**
@@ -147,8 +185,8 @@ Each entry: what was decided, then why.
 
 ## Verification
 
-- **The matrix (`scripts/verify.mjs`) runs 14 cases in Chromium, WebKit and Firefox against the production build, both themes, desktop and phone.**
-  Why: the publish rule; one script so every engine sees exactly the same scenes.
+- **The matrix (`scripts/verify.mjs`) runs 15 cases in Chromium, WebKit and Firefox against the production build, both themes, desktop and phone.**
+  Why: the publish rule; one script so every engine sees exactly the same scenes. One case reads pixels back to check that a dropped photo is upright.
 - **WebKit and Firefox come from the official Playwright image on mcr.microsoft.com; Firefox runs headful under Xvfb.**
   Why: `playwright install` is off limits here, and headless Firefox has no WebGL in this container (it shows the CSS fallback).
 - **Captures draw a dozen frames inside requestAnimationFrame before the screenshot.**

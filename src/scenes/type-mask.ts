@@ -46,13 +46,7 @@ export function drawTypeMask(canvas: HTMLCanvasElement, wCss: number, hCss: numb
   const right = wCss - inset.r;
   const safeW = right - left;
   const safeH = hCss - inset.t - inset.b;
-  const small = Math.max(12, Math.min(15, wCss / 90));
-  // The reading line keeps clear of the toolbar (56 px tall, 18 px above the bottom inset). Only short
-  // landscape screens, phones on their side, need the lift; the numerals then fit above its caption.
-  const barTop = hCss - inset.b - 74;
-  const ryAt = inset.t + safeH * (portrait ? 0.7 : 0.8);
-  const lifted = ryAt > barTop - 16;
-  const ry = Math.round(lifted ? barTop - 16 : ryAt);
+  const { small, lifted, ry } = readingLine(wCss, hCss, inset);
   const fitTop = inset.t + margin + small + 10;
   const fitBottom = ry - 10 - small - 10;
 
@@ -68,7 +62,10 @@ export function drawTypeMask(canvas: HTMLCanvasElement, wCss: number, hCss: numb
   const targetW = safeW - margin * 2;
   let size = (probe * targetW) / unit;
   const lineH = size * 0.84;
-  const maxBlockH = lifted ? Math.max(1, fitBottom - fitTop) : safeH * (portrait ? 0.54 : 0.6);
+  // The numerals always end above the reading line's caption: on phones the minutes once came
+  // down over "Read at the bottom of the meniscus".
+  const fitH = Math.max(1, fitBottom - fitTop);
+  const maxBlockH = lifted ? fitH : Math.min(fitH, safeH * (portrait ? 0.54 : 0.6));
   const blockH = lineH * (lines.length - 1) + size * 0.73;
   if (blockH > maxBlockH) size *= maxBlockH / blockH;
   ctx.font = `760 ${size}px ${FONT_STACK}`;
@@ -77,7 +74,9 @@ export function drawTypeMask(canvas: HTMLCanvasElement, wCss: number, hCss: numb
   const colw = (colonW * size) / probe * 0.9;
   const capH = size * 0.73;
   const totalH = capH + (lines.length - 1) * size * 0.84;
-  const centerY = lifted ? (fitTop + fitBottom) / 2 : inset.t + safeH * (portrait ? 0.42 : 0.52);
+  const centerY = lifted
+    ? (fitTop + fitBottom) / 2
+    : Math.min(inset.t + safeH * (portrait ? 0.42 : 0.52), fitBottom - totalH / 2);
   let baseY = centerY - totalH / 2 + capH;
   for (const line of lines) {
     const widths = line.split('').map((ch) => (ch === ':' ? colw : cw));
@@ -160,4 +159,27 @@ export function clockString(d: Date): string {
 
 export function dateString(d: Date): string {
   return d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+}
+
+/**
+ * Where the Type poster puts its reading line: kept clear of the toolbar (56 px tall, 18 px above
+ * the bottom inset). Only short landscape screens, phones on their side, need the lift; the
+ * numerals then fit above its caption. Also tells the band its captions take, which the opening
+ * drops keep out of (a drop resting on the line looked stuck to it).
+ */
+export function readingLine(wCss: number, hCss: number, inset: Insets) {
+  const portrait = hCss > wCss * 1.15;
+  const safeH = hCss - inset.t - inset.b;
+  const small = Math.max(12, Math.min(15, wCss / 90));
+  const barTop = hCss - inset.b - 74;
+  const ryAt = inset.t + safeH * (portrait ? 0.7 : 0.8);
+  const lifted = ryAt > barTop - 16;
+  const ry = Math.round(lifted ? barTop - 16 : ryAt);
+  // The paragraph under the line, when there is room for it (phones set it above the toolbar).
+  const bodySize = Math.max(13, Math.min(16, wCss / 80));
+  const narrow = wCss < 900;
+  const bodyBottom = narrow ? hCss - inset.b - 112 : hCss - inset.b - Math.round(Math.max(20, Math.min(wCss, hCss) * 0.045)) - 4;
+  const bodyTop = bodyBottom - bodySize * 1.42 * (BODY.length - 1) - bodySize;
+  const body = bodyTop >= ry + 16 + small + 8 ? ([bodyTop - 10, bodyBottom + 8] as [number, number]) : null;
+  return { small, barTop, lifted, ry, band: [ry - small - 22, ry + 2 * small + 20] as [number, number], body };
 }

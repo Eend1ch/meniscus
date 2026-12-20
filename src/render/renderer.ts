@@ -158,7 +158,7 @@ export class Renderer {
     if (this.fieldFbo) gl.deleteFramebuffer(this.fieldFbo);
     this.fieldW = fw;
     this.fieldH = fh;
-    this.fieldTex = [createTexture(gl, fw, fh, specs.field), createTexture(gl, fw, fh, specs.field)];
+    this.fieldTex = [0, 1, 2].map(() => createTexture(gl, fw, fh, specs.field));
     this.fieldFbo = createFBO(gl, this.fieldTex);
 
     if (this.shadowTex) gl.deleteTexture(this.shadowTex);
@@ -295,6 +295,7 @@ export class Renderer {
     g.tex('uField0', 1, this.fieldTex[0]);
     g.tex('uField1', 2, this.fieldTex[1]);
     g.tex('uShadow', 3, this.shadowTex);
+    g.tex('uField2', 4, this.fieldTex[2]);
     g.f2('uViewCss', this.wCss, this.hCss);
     g.f2('uRes', this.canvasW, this.canvasH);
     g.f1('uPxPerCss', this.pxPerCss);

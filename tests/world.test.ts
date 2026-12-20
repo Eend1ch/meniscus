@@ -57,6 +57,64 @@ describe('coalescence', () => {
     expectClose(radiusOf(w.drops[0].area), Math.hypot(60, 55), 1e-9);
   });
 
+  it('touching drops become one round drop within a fraction of a second, with a slight wobble', () => {
+    const w = makeWorld();
+    w.addDrop(700, 500, 62);
+    w.addDrop(700 + 62 + 46 - 1, 500, 46);
+    let done = -1;
+    let peak = 0;
+    for (let i = 0, n = Math.round(1.6 / STEP); i < n; i++) {
+      w.step(STEP);
+      if (done < 0 && w.drops.length === 1) done = w.time;
+      if (done >= 0 && w.time > done + 0.05) peak = Math.max(peak, Math.hypot(w.drops[0].m2x, w.drops[0].m2y));
+    }
+    expect(done).toBeGreaterThan(0);
+    expect(done).toBeLessThan(0.3);
+    // A swing or two, then round.
+    expect(peak).toBeLessThan(0.12);
+    expect(Math.hypot(w.drops[0].m2x, w.drops[0].m2y)).toBeLessThan(0.01);
+  });
+
+  it('a press dents a drop and the outline springs back', () => {
+    const w = makeWorld();
+    const d = w.addDrop(700, 500, 60);
+    w.press(1, 750, 500, 6);
+    run(w, 0.05);
+    const dent = Math.hypot(d.m2x, d.m2y) + Math.hypot(d.m3x, d.m3y);
+    expect(dent).toBeGreaterThan(0.01);
+    w.release(1, 0, 0);
+    run(w, 1.5);
+    expect(Math.hypot(d.m2x, d.m2y) + Math.hypot(d.m3x, d.m3y)).toBeLessThan(0.005);
+  });
+
+  it('a stretched water thread pinches off once it is longer than a few widths, after necking down', () => {
+    const p = defaultParams();
+    p.drift = 0;
+    p.viscosity = 0.07;
+    const w = new World(p, 2);
+    w.bounds = { w: 1600, h: 1000 };
+    w.addDrop(500, 500, 74);
+    w.press(1, 570, 500, 6);
+    let maxAspect = 0;
+    let minW = Infinity;
+    let tore = false;
+    for (let i = 1; i <= Math.round(2 / STEP) && !tore; i++) {
+      w.moveGrab(1, 570 + i * 0.5, 500);
+      w.step(STEP);
+      for (const b of w.bonds) {
+        if (!b.thread) continue;
+        const Lt = Math.hypot(b.b.x - b.a.x, b.b.y - b.a.y) - radiusOf(b.a.area) - radiusOf(b.b.area);
+        maxAspect = Math.max(maxAspect, Lt / (2 * Math.max(b.wt, 0.5)));
+        minW = Math.min(minW, b.w);
+      }
+      if (maxAspect > 0 && !w.bonds.some((b) => b.thread)) tore = true;
+    }
+    expect(tore).toBe(true);
+    // It tore near the Rayleigh-Plateau length, not as a long rubber band.
+    expect(maxAspect).toBeLessThan(8);
+    expect(minW).toBeGreaterThan(0.5);
+  });
+
   it('fast impacts bounce instead of merging', () => {
     const w = makeWorld();
     const a = w.addDrop(600, 500, 50);
@@ -105,6 +163,47 @@ describe('tendrils', () => {
     expect(w.drops.length).toBe(1);
     expect(w.bonds.length).toBe(0);
     expectClose(w.totalArea(), a0);
+  });
+
+  it('a drop that crosses a thread cuts it, and a droplet is absorbed by it', () => {
+    const w = makeWorld();
+    // Thick enough that the thread outlives the pull (a thin one pinches off before 70 px).
+    w.params.viscosity = 0.5;
+    const d = w.addDrop(500, 500, 150);
+    w.press(1, 630, 500, 6);
+    // Pull until the tendril is a long thread that is not pinching, then keep holding the tip.
+    let thread = null as (typeof w.bonds)[number] | null;
+    const span = (b: (typeof w.bonds)[number]) => Math.hypot(b.b.x - b.a.x, b.b.y - b.a.y) - radiusOf(b.a.area) - radiusOf(b.b.area);
+    const n = Math.round(1.2 / STEP);
+    for (let i = 1; i <= n && !thread; i++) {
+      w.moveGrab(1, 630 + (420 * i) / n, 500);
+      w.step(STEP);
+      thread = w.bonds.find((b) => b.thread && span(b) > 70 && b.pinch === 0) ?? null;
+    }
+    expect(thread).not.toBeNull();
+    const tip = w.grabbedBy(1)!;
+    // A droplet thinner than the thread disappears into it.
+    const tiny = w.addDrop(d.x + radiusOf(d.area) + 8, 500, Math.max(1, Math.min(0.5 * thread!.w, 5)));
+    const a1 = w.totalArea();
+    w.step(STEP);
+    expect(w.drops.includes(tiny)).toBe(false);
+    expect(w.bonds.includes(thread!)).toBe(true);
+    expectClose(w.totalArea(), a1);
+    // A drop placed across the thread cuts it: no bond survives or forms, the ends retract.
+    const xb = (d.x + radiusOf(d.area) + tip.x - radiusOf(tip.area)) / 2;
+    const knife = w.addDrop(xb, 500 + 6, 24);
+    const before = knife.area;
+    const a2 = w.totalArea();
+    w.step(STEP);
+    expect(w.bonds.length).toBe(0);
+    expect(knife.area).toBeGreaterThan(before);
+    expect(w.stubs.length).toBeGreaterThan(0);
+    expectClose(w.totalArea(), a2);
+    w.release(1, 0, 0);
+    run(w, 1.5);
+    expect(w.stubs.length).toBe(0);
+    for (const dr of w.drops) expect(Number.isFinite(dr.x) && Number.isFinite(dr.y)).toBe(true);
+    expectClose(w.totalArea(), a2);
   });
 
   it('a press in the centre moves the whole drop', () => {

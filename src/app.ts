@@ -6,6 +6,7 @@ import { assignParams, defaultParams, PARAM_KEYS, type ParamKey, type Params } f
 import { lightVector } from './render/optics';
 import { Renderer, SCENE_VEC4 } from './render/renderer';
 import { safeInsets } from './ui/safe-area';
+import { readingLine } from './scenes/type-mask';
 import { createScenes, type PhotoScene, type SceneDef } from './scenes/scenes';
 import { detectDevice, QUALITY_KEYS, QualityController, startRung, type DeviceClass } from './quality';
 import { radiusOf, World } from './sim/world';
@@ -403,7 +404,7 @@ export class App {
     const photo = this.scenes.find((s) => s.id === 'photo') as PhotoScene;
     try {
       this.stopCamera();
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
       const v = document.createElement('video');
       v.muted = true;
       v.playsInline = true;
@@ -451,10 +452,22 @@ export class App {
         ? [[-0.9, 1.85, 0.42], [0.85, -1.85, 0.22]]
         : [[-1.75, 0.95, 0.42], [1.6, -1.05, 0.22]];
       this.world.addDrop(hx, hy, base);
+      // Companions keep out of the Type poster's reading line and its captions: a drop resting on
+      // the line looked stuck to it. Below the band when there is room above the toolbar, else above.
+      const line = readingLine(w, h, safeInsets());
       for (const [dx, dy, s] of comp) {
         const r = base * s;
-        const x = Math.min(w - r - 8, Math.max(r + 8, hx + dx * base));
-        const y = Math.min(h - r - 8, Math.max(r + 8, hy + dy * base));
+        let x = Math.min(w - r - 8, Math.max(r + 8, hx + dx * base));
+        let y = Math.min(h - r - 8, Math.max(r + 8, hy + dy * base));
+        const [b0, b1] = line.band;
+        const floor = line.body ? line.body[0] : line.barTop - 6;
+        const hitsBody = line.body !== null && y + r > line.body[0] && y - r < line.body[1];
+        if ((y + r > b0 && y - r < b1) || hitsBody) y = b1 + 2 * r + 8 <= floor ? (b1 + floor) / 2 : b0 - r - 8;
+        // Out of the hero's reach too, or the opening scene would merge by itself.
+        const need = base + r + this.params.reach + 0.6 * r + 6;
+        const dyh = y - hy;
+        const dxNeed = Math.sqrt(Math.max(0, need * need - dyh * dyh));
+        if (Math.abs(x - hx) < dxNeed) x = Math.min(w - r - 8, Math.max(r + 8, hx + Math.sign(x - hx || -1) * dxNeed));
         this.world.addDrop(x, y, r);
       }
       return;
@@ -572,7 +585,7 @@ export class App {
       const tau = g.active ? 0.07 : 0.32;
       g.level += (target - g.level) * (1 - Math.exp(-dt / tau));
       const d = this.world.touching(g.pointerId);
-      if (d && g.active) g.radius = Math.min(radiusOf(d.area) * 0.95 + 30, 150);
+      if (d && g.active) g.radius = Math.min(radiusOf(d.area) * 0.8 + 16, 96);
     }
     this.glows = this.glows.filter((g) => g.active || g.level > 0.01);
   }
@@ -618,7 +631,7 @@ export class App {
     if (!d) return false;
     this.dismissHint();
     this.tracks.set(id, { samples: [{ t: now, x, y }] });
-    this.glows.push({ pointerId: id, x, y, level: 0, active: true, radius: Math.min(radiusOf(d.area) + 30, 150) });
+    this.glows.push({ pointerId: id, x, y, level: 0, active: true, radius: Math.min(radiusOf(d.area) * 0.8 + 16, 96) });
     this.canvas.classList.add('grabbing');
     return true;
   }

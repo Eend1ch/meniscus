@@ -18,6 +18,7 @@ void main() {
   vec3 col;
   if (uState.x > 0.5) {
     vec2 q = (uv - 0.5) * uFit.xy + 0.5 + uFit.zw;
+    q.y = 1.0 - q.y; // the image's first row is its top; gl_FragCoord counts from the bottom
     if (uState.y > 0.5) q.x = 1.0 - q.x;
     col = texture(uImage, q).rgb * uState.z;
   } else {

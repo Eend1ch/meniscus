@@ -87,6 +87,8 @@ export interface Bond {
   s: number;
   /** Thread: widest waist allowed, set from the neck it grew out of. */
   cap: number;
+  /** Thread: progress of a Rayleigh-Plateau pinch, 0..1 (tears at 1). */
+  pinch: number;
 }
 
 export interface Stub {
@@ -226,7 +228,7 @@ export class World {
   }
 
   private makeBond(a: Drop, b: Drop, o: Partial<Bond> = {}): Bond {
-    return { a, b, thread: false, m: 0, area: 0, w: 0, wt: 0, drive: 0, bud: false, feed: 0, s: 1, cap: Infinity, ...o };
+    return { a, b, thread: false, m: 0, area: 0, w: 0, wt: 0, drive: 0, bud: false, feed: 0, s: 1, cap: Infinity, pinch: 0, ...o };
   }
 
   private removeBond(bd: Bond) {
@@ -264,6 +266,7 @@ export class World {
     const room = this.dropRoom() && this.neckRoom();
     if (room && (held ? r >= BUD_MIN_R_SECOND : r >= BUD_MIN_R && rho >= zone)) {
       this.presses.set(pointerId, { pending: true, drop: d, x0: x, y0: y });
+      this.poke(d, x, y);
       return d;
     }
     if (held) return null;
@@ -274,6 +277,21 @@ export class World {
 
   grab(d: Drop, pointerId: number, x: number, y: number) {
     d.grab = { pointerId, ox: x - d.x, oy: y - d.y, tx: x, ty: y };
+    this.poke(d, x, y);
+  }
+
+  /** A finger landing on a drop dents it there; the outline springs back, so a tap jiggles it. */
+  private poke(d: Drop, x: number, y: number) {
+    const r = radiusOf(d.area);
+    const dx = x - d.x;
+    const dy = y - d.y;
+    const rho = Math.hypot(dx, dy);
+    if (rho < 0.2 * r) return;
+    const k = sat(rho / r) * (this.reducedMotion ? 0.3 : 1);
+    this.squash(d, dx / rho, dy / rho, 560 * k, r);
+    const [c3, s3] = harm3(dx / rho, dy / rho);
+    d.v3x -= 2.6 * k * c3;
+    d.v3y -= 2.6 * k * s3;
   }
 
   moveGrab(pointerId: number, x: number, y: number) {
@@ -401,6 +419,7 @@ export class World {
     this.bondForces();
     for (const d of this.drops) this.integrate(d, dt);
     this.collide();
+    this.threadContacts();
     this.updateBonds(dt);
     this.updateStubs(dt);
     for (const d of this.drops) {
@@ -491,9 +510,11 @@ export class World {
         F = -p.threadPull * mS * (0.35 + 0.65 * open) - (0.8 + 6 * p.viscosity) * vr * mS;
         lean = 0.45 + 0.55 * open;
       } else if (!held) {
+        // Surface tension pulls the two masses to one centre: critically damped, so the pair
+        // closes without bouncing apart and the merged drop keeps only a slight wobble.
         const w = this.mergeOmega(rS);
         const sm = Math.sqrt(bd.m);
-        F = mu * sm * (-w * w * L - 2 * 0.85 * w * vr);
+        F = mu * sm * (-w * w * L - 2 * w * vr);
         lean = bd.m;
       }
       A.ax -= (F * ux) / mA;
@@ -627,6 +648,87 @@ export class World {
     }
   }
 
+  /**
+   * A drop that crosses a thread cuts it: the liquid it crosses joins the drop and the two ends
+   * snap back into their drops, as after a tear. No new bond forms, so drops never chain up.
+   * A droplet thinner than the thread is absorbed by it; a young thread still thicker than the
+   * drop is left alone, and the drop meets one of its ends and merges as usual.
+   */
+  private threadContacts() {
+    for (const bd of this.bonds.slice()) {
+      if (!bd.thread || !this.bonds.includes(bd)) continue;
+      const A = bd.a;
+      const B = bd.b;
+      const rA = radiusOf(A.area);
+      const rB = radiusOf(B.area);
+      const dx = B.x - A.x;
+      const dy = B.y - A.y;
+      const L = Math.hypot(dx, dy);
+      const Lt = L - rA - rB;
+      if (Lt <= 1) continue;
+      const ux = dx / L;
+      const uy = dy / L;
+      const w = Math.max(bd.w, 1);
+      for (const C of this.drops) {
+        if (C === A || C === B) continue;
+        const cx = C.x - A.x;
+        const cy = C.y - A.y;
+        // Along the exposed thread, from A's surface; across it, from its axis.
+        const along = cx * ux + cy * uy - rA;
+        if (along <= 0 || along >= Lt) continue;
+        const rC = radiusOf(C.area);
+        const off = Math.abs(cy * ux - cx * uy);
+        const reach = rC + w;
+        if (off >= reach) continue;
+        // A drop already joined to either end is part of the same body of liquid.
+        if (this.bonded(A, C) || this.bonded(B, C)) continue;
+        if (rC <= Math.min(w, 6)) {
+          if (this.free(C)) {
+            bd.area += C.area;
+            this.drops.splice(this.drops.indexOf(C), 1);
+          }
+          continue;
+        }
+        if (w > 0.6 * rC) continue;
+        this.cut(bd, C, along / Lt, Math.min(Lt, 2 * Math.sqrt(reach * reach - off * off)), Lt, ux, uy);
+        break;
+      }
+    }
+  }
+
+  /** True when nothing else refers to a drop: no bond, stub, grab or armed press. */
+  private free(d: Drop): boolean {
+    if (d.grab) return false;
+    for (const bd of this.bonds) if (bd.a === d || bd.b === d) return false;
+    for (const st of this.stubs) if (st.d === d) return false;
+    for (const pr of this.presses.values()) if (pr.drop === d) return false;
+    return true;
+  }
+
+  /** Drop C cuts thread bd at fraction t of its exposed length Lt; `chord` px of it lie inside C. */
+  private cut(bd: Bond, C: Drop, t: number, chord: number, Lt: number, ux: number, uy: number) {
+    const A = bd.a;
+    const B = bd.b;
+    this.removeBond(bd);
+    const inside = (bd.area * chord) / Lt;
+    // The crossed liquid moves with the thread at that point.
+    const vx = A.vx * (1 - t) + B.vx * t;
+    const vy = A.vy * (1 - t) + B.vy * t;
+    C.vx = (C.vx * C.area + vx * inside) / (C.area + inside);
+    C.vy = (C.vy * C.area + vy * inside) / (C.area + inside);
+    C.area += inside;
+    this.bump(C, -uy, ux, inside);
+    // The ends run from each drop to the edges of the cut, and snap back like a torn thread's.
+    const la = Math.max(0, t * Lt - chord / 2);
+    const lb = Math.max(0, (1 - t) * Lt - chord / 2);
+    const rest = bd.area - inside;
+    const sa = la + lb > 0 ? (rest * la) / (la + lb) : rest / 2;
+    this.addStub(A, ux, uy, la, sa);
+    this.addStub(B, -ux, -uy, lb, rest - sa);
+    A.cool = Math.max(A.cool, 0.3);
+    B.cool = Math.max(B.cool, 0.3);
+  }
+
   private updateBonds(dt: number) {
     const p = this.params;
     for (const bd of this.bonds.slice()) {
@@ -656,7 +758,16 @@ export class World {
           bd.cap = Infinity;
         } else {
           bd.wt = Math.min(bd.cap, 0.85 * rS, bd.area / (2 * Lt));
-          if (bd.wt < Math.max(1.1, rS / p.neckStretch)) {
+          // Rayleigh-Plateau: a liquid thread longer than about pi times its width is unstable and
+          // pinches within a capillary time, ~ w^1.5. Viscosity lengthens both the thread that
+          // survives and the pinch (honey still draws long threads). The waist necks down over
+          // the pinch, so even a slow stretch ends in a visible pinch, not a click.
+          const v = p.viscosity;
+          const unstable = Lt > Math.PI * (1 + 10 * v * v) * 2 * bd.wt;
+          const tau = 0.09 * Math.pow(Math.max(bd.wt, 1) / 6, 1.5) * (1 + 12 * v * v);
+          bd.pinch = unstable ? bd.pinch + dt / tau : Math.max(0, bd.pinch - dt / tau);
+          bd.wt *= 1 - 0.55 * sat(bd.pinch);
+          if (bd.pinch >= 1 || bd.wt < Math.max(1.1, rS / p.neckStretch)) {
             this.tear(bd, rA, ux, uy, Lt);
             continue;
           }
@@ -668,11 +779,15 @@ export class World {
           // The outlines separated: the neck becomes a thread that holds its own liquid.
           if (bd.area <= 0) this.fillThread(bd, rS);
           bd.thread = true;
+          bd.pinch = 0;
           bd.s = 1;
           bd.cap = Math.max(bd.w, 2);
           bd.wt = Math.min(bd.cap, 0.85 * rS, bd.area / (2 * Lt));
         } else {
           bd.wt = 0.9 * Math.sqrt(bd.m) * rS * bd.s;
+          // A tendril being pulled keeps a neck thinner than its tip, so the tip reads as a drop
+          // hanging from a funnel; let go, the neck opens as it merges back.
+          if (held) bd.wt = Math.min(bd.wt, 0.55 * rS * bd.s);
           // A split pinches in the middle as the halves part, like a dividing cell.
           if (bd.drive > 0) bd.wt *= 1 - 0.6 * Math.pow(sat(L / (rA + rB)), 1.5);
           const rBig = Math.max(rA, rB);
@@ -699,7 +814,8 @@ export class World {
     P.area -= flow;
     T.area += flow;
     if (Lt < 1.2 * rTip) {
-      const want = 0.6 * rTip * rTip * (1 + 3 * this.params.viscosity);
+      // A modest reserve: a large one kept a pulled tendril's thread alive far past pinch-off.
+      const want = 0.35 * rTip * rTip * (1 + 3 * this.params.viscosity);
       let f = Math.max(0, (want - bd.area) * (1 - Math.exp(-dt / 0.12)));
       f = Math.min(f, Math.max(0, P.area - keep));
       P.area -= f;
@@ -828,7 +944,7 @@ export class World {
     const shear = (d: Drop) => -d.m2x * s2 + d.m2y * c2;
     const q = shear(A) * wa + shear(B) * wb;
     const vr = (B.vx - A.vx) * ux + (B.vy - A.vy) * uy;
-    const jig = ((this.reducedMotion ? 0.3 : 1.2) * vr) / (2 * Rn);
+    const jig = ((this.reducedMotion ? 0.1 : 0.35) * vr) / (2 * Rn);
     const nx = A.x * wa + B.x * wb;
     const ny = A.y * wa + B.y * wb;
     const nvx = A.vx * wa + B.vx * wb;
@@ -907,7 +1023,9 @@ export class World {
     const rm = this.reducedMotion;
     const w2 = Math.min(2 * Math.PI * p.tension * Math.pow(60 / Math.max(r, 4), 1.5), 2 * Math.PI * 22);
     const w3 = Math.min(w2 * 2, 2 * Math.PI * 30);
-    const z2 = rm ? Math.max(p.viscosity, 0.7) : p.viscosity;
+    // Even the thinnest liquid loses a wobble within a few swings: a merged or bounced drop rounds
+    // out with a slight oscillation instead of quivering like jelly.
+    const z2 = Math.min(1.2, rm ? Math.max(0.14 + 0.9 * p.viscosity, 0.7) : 0.14 + 0.9 * p.viscosity);
     const z3 = Math.min(1.2, z2 * 1.4);
     // Targets: stretch along velocity, a slight teardrop behind fast motion, a small inertial
     // squash from the pointer's pull (the liquid lags the force that moves it), and a lean
@@ -952,8 +1070,11 @@ export class World {
     d.m3y += d.v3y * dt;
     const a2 = Math.hypot(d.m2x, d.m2y);
     if (a2 > 0.3) { d.m2x *= 0.3 / a2; d.m2y *= 0.3 / a2; }
+    // n = 3 stays below the amplitude that flattens the ellipse's flattest side (the shader
+    // holds the same limit), so a wobble never reads as a triangle or a bell.
     const a3 = Math.hypot(d.m3x, d.m3y);
-    if (a3 > 0.11) { d.m3x *= 0.11 / a3; d.m3y *= 0.11 / a3; }
+    const a3max = 0.075 * Math.exp(-4 * Math.min(Math.hypot(d.m2x, d.m2y), 0.3));
+    if (a3 > a3max) { d.m3x *= a3max / a3; d.m3y *= a3max / a3; }
   }
 
   // ------------------------------------------------------------ packing for the GPU
@@ -973,7 +1094,7 @@ export class World {
       const r = radiusOf(d.area) * d.inflate;
       out.set([d.x, d.y, r, hsOf(d)], (O.drop + i) * 4);
       out.set([d.m2x, d.m2y, d.m3x, d.m3y], (O.mode + i) * 4);
-      const bound = r * (1 + Math.hypot(d.m2x, d.m2y) + Math.hypot(d.m3x, d.m3y)) + 2;
+      const bound = r * Math.exp(Math.hypot(d.m2x, d.m2y)) * (1 + Math.hypot(d.m3x, d.m3y)) + 2;
       out.set([d.hue, 0, bound, 0], (O.attr + i) * 4);
     }
     let k = 0;
@@ -1000,18 +1121,31 @@ export class World {
       const L = Math.max(Math.hypot(B.x - A.x, B.y - A.y), 1e-3);
       const w = Math.max(bd.w, 0);
       if (!bd.thread) {
-        // Waist on the radical line, where the two outlines cross.
+        // Waist on the radical line, where the two outlines cross. The neck only fills the notch:
+        // each half flares over about one and a half waists and ends just inside its circle, at the
+        // circle's own half-width there, so it meets the drop tangentially. Spanning centre to
+        // centre at 0.9 of the smaller radius, it drew a straight tube with parallel walls (a
+        // pulled tendril looked like a bulb on a cylinder) and a collar where it met the larger drop.
         const tw = clamp((L * L + rA * rA - rB * rB) / (2 * L * L), 0.08, 0.92);
         const wn = Math.min(w, 0.9 * rS);
-        neck(A.x, A.y, B.x, B.y, Math.min(0.9 * rA, wn + SLOPE * tw * L), Math.min(0.9 * rB, wn + SLOPE * (1 - tw) * L), wn,
-          clamp(0.3 * w + 5, 4, Math.max(4, 0.35 * rS)), rA, rB, hsOf(A), hsOf(B), A.hue, B.hue, 2, tw, 0, 1);
+        const eA = Math.min(tw * L, Math.max(1.5 * wn, 6));
+        const eB = Math.min((1 - tw) * L, Math.max(1.5 * wn, 6));
+        const half = (r: number, x: number) => Math.sqrt(Math.max(r * r - x * x, 0));
+        const fA = clamp(0.96 * half(rA, tw * L - eA), wn, 0.9 * rA);
+        const fB = clamp(0.96 * half(rB, (1 - tw) * L - eB), wn, 0.9 * rB);
+        neck(A.x, A.y, B.x, B.y, fA, fB, wn, clamp(0.3 * w + 5, 4, Math.max(4, 0.35 * rS)), rA, rB, hsOf(A), hsOf(B),
+          A.hue, B.hue, 2, tw, tw - eA / L, tw + eB / L);
       } else {
         const t0 = rA / L;
         const t1 = 1 - rB / L;
         const half = Math.max(0, (t1 - t0) * L * 0.5);
         // Ends never narrower than the waist: a fresh, wide thread is a bridge, not a fin.
         const flare = (r: number) => Math.max(w, Math.min(0.6 * r, 2.2 * w + 3, w + SLOPE * half));
-        neck(A.x, A.y, B.x, B.y, flare(rA), flare(rB), w, clamp(0.5 * w + 4, 3, Math.max(3, 0.3 * rS)),
+        // The fillet where a thread meets its drop scales with the flare, or the flare met the wall
+        // almost square-on and showed a collar.
+        const fa = flare(rA);
+        const fb = flare(rB);
+        neck(A.x, A.y, B.x, B.y, fa, fb, w, clamp(Math.max(0.5 * w + 4, 0.45 * Math.max(fa, fb)), 3, Math.max(3, 0.35 * rS)),
           rA, rB, hsOf(A), hsOf(B), A.hue, B.hue, 2.5, (t0 + t1) / 2, t0, t1);
       }
     }
@@ -1020,10 +1154,13 @@ export class World {
       const r = radiusOf(d.area) * d.inflate;
       const L = r + st.len;
       const half = st.len * 0.5;
-      const fb = Math.min(0.5 * r, 1.3 * st.w + 1.5, st.w + SLOPE * half);
+      // A stub tapers to a rounded tip no wider than its middle: a tip wider than the waist read as
+      // a thick chopped stump.
+      const fb = Math.max(0.8, Math.min(0.5 * r, 0.8 * st.w));
+      const fa = Math.min(0.6 * r, 2.2 * st.w + 3, st.w + SLOPE * half);
       const t0 = r / L;
-      neck(d.x, d.y, d.x + st.ux * L, d.y + st.uy * L, Math.min(0.6 * r, 2.2 * st.w + 3, st.w + SLOPE * half), fb, st.w,
-        clamp(0.5 * st.w + 4, 3, Math.max(3, 0.3 * r)), r, 2 * fb, hsOf(d), hsOf(d), d.hue, d.hue, 2, (t0 + 1) / 2, t0, 1);
+      neck(d.x, d.y, d.x + st.ux * L, d.y + st.uy * L, fa, fb, st.w,
+        clamp(Math.max(0.5 * st.w + 4, 0.45 * fa), 3, Math.max(3, 0.35 * r)), r, 2 * fb, hsOf(d), hsOf(d), d.hue, d.hue, 2, (t0 + 1) / 2, t0, 1);
     }
     out[O.info * 4 + 0] = n;
     out[O.info * 4 + 1] = k;

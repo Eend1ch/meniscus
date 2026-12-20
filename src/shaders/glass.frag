@@ -8,6 +8,7 @@
 uniform sampler2D uBg;       // background, linear color, mip chain = blur pyramid
 uniform sampler2D uField0;   // d, grad, R
 uniform sampler2D uField1;   // height scale, material mix, hue
+uniform sampler2D uField2;   // gradient of the local radius
 uniform sampler2D uShadow;   // shadow field: d of shapes moved by their own height, R, height scale
 uniform vec2 uViewCss;
 uniform vec2 uRes;
@@ -44,6 +45,7 @@ struct Mat {
   float bright; float fresnel; float refl; float spill;
   float spec; float rough; float rimLight; float glow;
   float metal; float film; float edgeDark; float scatter;
+  float crown;
 };
 
 Mat material(float m) {
@@ -54,8 +56,9 @@ Mat material(float m) {
   vec4 e = mix(uMatA[4], uMatB[4], m);
   vec4 f = mix(uMatA[5], uMatB[5], m);
   vec4 g = mix(uMatA[6], uMatB[6], m);
+  vec4 k = mix(uMatA[7], uMatB[7], m);
   return Mat(a.x, a.y, a.z, a.w, b.x, b.y, b.z, b.w, c.x, c.y, c.z, c.w,
-             d.xyz, d.w, e.x, e.y, e.z, e.w, f.x, f.y, f.z, f.w, g.x, g.y, g.z, g.w);
+             d.xyz, d.w, e.x, e.y, e.z, e.w, f.x, f.y, f.z, f.w, g.x, g.y, g.z, g.w, k.x);
 }
 
 vec2 uvOf(vec2 q) {
@@ -155,17 +158,40 @@ float bevelOf(float R, Mat m) {
   return max(min(0.72 * R, m.rimW + m.profile * R), 1.0);
 }
 
-// Height h and slope dh/dt at depth t inside the edge. Small drops are domes, big ones slabs.
-vec2 heightProfile(float t, float R, Mat m) {
-  float H = m.thick * m.cap * tanhSafe(R / max(m.cap, 1.0));
-  float b = bevelOf(R, m);
+// Height h, slope dh/dt at depth t inside the edge, and dh/dR at that depth.
+// Small drops are domes, big ones slabs.
+vec3 heightProfile(float t, float R, Mat m) {
+  float c = max(m.cap, 1.0);
+  float th = tanhSafe(R / c);
+  float H = m.thick * m.cap * th;
+  float dH = m.thick * m.cap * (1.0 - th * th) / c;
+  float bb = m.rimW + m.profile * R;
+  float b = max(min(0.72 * R, bb), 1.0);
+  float db = b <= 1.0 ? 0.0 : (0.72 * R < bb ? 0.72 : m.profile);
   float u = sat(t / b);
   float om = 1.0 - u;
   float pe = m.rimCurve;
   float s = 1.0 - pow(om, pe);
-  float h = H * pow(max(s, 0.0), 1.0 / pe);
-  float slope = H / b * pow(max(s, 1e-6), 1.0 / pe - 1.0) * pow(om, pe - 1.0);
-  return vec2(h, min(slope, 14.0));
+  float f = pow(max(s, 0.0), 1.0 / pe);
+  float fu = pow(max(s, 1e-6), 1.0 / pe - 1.0) * pow(om, pe - 1.0);
+  // The crown: a share of the height rises as a gentle dome over the whole drop (depth over
+  // radius), so the flat top magnifies what lies under it like a lens. Without it the middle was a
+  // flat plate and text under it looked printed on top of the drop.
+  // Drops well under the capillary length are domes, as real small drops are; larger ones keep
+  // only the crown share and flatten into the slab with a rim.
+  float qc = sat((R - 0.15 * c) / (0.75 * c));
+  float sc = qc * qc * (3.0 - 2.0 * qc);
+  float crSmall = max(m.crown, 0.7);
+  float cr = mix(crSmall, m.crown, sc);
+  float dcr = (qc > 0.0 && qc < 1.0) ? (m.crown - crSmall) * 6.0 * qc * (1.0 - qc) / (0.75 * c) : 0.0;
+  float v = min(t / R, 1.0);
+  float dome = 1.0 - (1.0 - v) * (1.0 - v);
+  float ddome = t < R ? 2.0 * (1.0 - v) : 0.0;
+  float shape = mix(f, dome, cr);
+  float slope = H * ((1.0 - cr) * fu / b + cr * ddome / R);
+  // A wider bevel moves the same depth to a lower point of the rim; a wider dome rises slower.
+  float dhdR = dH * shape - H * ((1.0 - cr) * fu * u * db / b + cr * ddome * v / R) + H * (dome - f) * dcr;
+  return vec3(H * shape, min(slope, 14.0), dhdR);
 }
 
 vec2 refractOffset(vec3 n, float ior, float h, float gap) {
@@ -216,14 +242,17 @@ void main() {
   if (d < aaW * 2.0) {
     float t = max(-d, 0.0);
     float R = max(f0.w, 1.0);
-    vec2 g = f0.yz;
-    float gl = length(g);
-    g = gl > 1e-4 ? g / gl : vec2(0.0, -1.0);
+    // The normal takes the field's own gradient, whose length falls inside blends and on a
+    // neck's axis: normalising it would put the creases back. Rim effects take its direction.
+    vec2 gr = f0.yz;
+    float gl = length(gr);
+    vec2 g = gl > 1e-4 ? gr / gl : vec2(0.0, -1.0);
+    vec2 Rg = f0.w > 1.0 ? texture(uField2, uv).xy : vec2(0.0);
     float hs = sat(f1.x);
 
-    vec2 hp = heightProfile(t, R, m) * hs;
+    vec3 hp = heightProfile(t, R, m) * hs;
     float h = hp.x;
-    vec3 n = normalize(vec3(g * hp.y, 1.0));
+    vec3 n = normalize(vec3(gr * hp.y - Rg * hp.z, 1.0));
     float b = bevelOf(R, m);
     float rimF = 1.0 - sat(t / b);
 
@@ -315,7 +344,10 @@ void main() {
       vec2 dg = (p - G.xy) / max(G.z, 1.0);
       glow += G.w * exp(-dot(dg, dg));
     }
-    col += glow * m.glow * (0.35 + 0.65 * rimF) * mix(vec3(1.0, 0.98, 0.95), vec3(0.85, 0.9, 1.0), uEnv.y) * 0.5;
+    // On a drop it is a thin, faint glint along the edge: spread over the body it read as a grey
+    // matte fill under the finger, and it greyed the neighbouring lobe of a merging pair.
+    float glowShape = mix(0.6 * exp(-t / 2.2), 0.35 + 0.65 * rimF, sat(f1.y));
+    col += glow * m.glow * glowShape * mix(vec3(1.0, 0.98, 0.95), vec3(0.85, 0.9, 1.0), uEnv.y) * 0.5;
 
     float cover = sat(0.5 - d / aaW);
     col = mix(outside, col, cover);
