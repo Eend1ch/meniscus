@@ -1,0 +1,179 @@
+/* Fallback without WebGL2: the Type poster in CSS and glass circles made with backdrop-filter. */
+
+:root {
+  --fb-accent: #1f3df0;
+  --fb-hi: rgba(255, 255, 255, 0.5);
+  --fb-rim: rgba(255, 255, 255, 0.75);
+  --fb-shade: rgba(16, 24, 40, 0.1);
+  --fb-drop-shadow: 0 22px 44px rgba(16, 24, 40, 0.16), 0 4px 10px rgba(16, 24, 40, 0.1);
+  --font-display: -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Display', 'Segoe UI', Roboto, Inter, 'Helvetica Neue', Arial, sans-serif;
+}
+
+:root[data-theme='dark'] {
+  --fb-accent: #4d68ff;
+  --fb-hi: rgba(255, 255, 255, 0.34);
+  --fb-rim: rgba(255, 255, 255, 0.32);
+  --fb-shade: rgba(0, 0, 0, 0.4);
+  --fb-drop-shadow: 0 22px 44px rgba(0, 0, 0, 0.55), 0 4px 10px rgba(0, 0, 0, 0.4);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme='auto'] {
+    --fb-accent: #4d68ff;
+    --fb-hi: rgba(255, 255, 255, 0.34);
+    --fb-rim: rgba(255, 255, 255, 0.32);
+    --fb-shade: rgba(0, 0, 0, 0.4);
+    --fb-drop-shadow: 0 22px 44px rgba(0, 0, 0, 0.55), 0 4px 10px rgba(0, 0, 0, 0.4);
+  }
+}
+
+.fb {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: auto;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.fb-poster {
+  position: absolute;
+  inset: 0;
+}
+
+.fb-clock {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 52%;
+  transform: translateY(-50%);
+  text-align: center;
+  color: var(--fb-accent);
+  font: 760 min(31vw, 50vh) / 0.8 var(--font-display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.045em;
+}
+
+.fb-ruler {
+  position: absolute;
+  left: max(12px, 2.7vmin);
+  top: 10%;
+  bottom: 10%;
+  width: 24px;
+  opacity: 0.9;
+  background:
+    linear-gradient(var(--fb-accent), var(--fb-accent)) left top / 1px 100% no-repeat,
+    repeating-linear-gradient(to top, var(--fb-accent) 0 1.25px, transparent 1.25px 40px) left bottom / 22px 100% no-repeat,
+    repeating-linear-gradient(to top, var(--fb-accent) 0 0.8px, transparent 0.8px 8px) left bottom / 12px 100% no-repeat;
+}
+
+.fb-date {
+  position: absolute;
+  top: calc(max(20px, 4.5vmin) + env(safe-area-inset-top));
+  right: max(20px, 4.5vmin);
+  color: var(--ink-2);
+  font: 500 13px/1 var(--font-ui);
+}
+
+.fb-line {
+  position: absolute;
+  left: calc(max(12px, 2.7vmin) + 64px);
+  right: max(20px, 4.5vmin);
+  top: 80%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 24px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--fb-accent);
+  transform: translateY(-100%);
+  color: var(--ink-2);
+  font: 600 13px/1.3 var(--font-ui);
+}
+
+.fb-line span:last-child {
+  font-weight: 500;
+}
+
+.fb-note {
+  position: fixed;
+  z-index: 2;
+  top: calc(16px + env(safe-area-inset-top));
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  width: min(520px, calc(100vw - 32px));
+  box-sizing: border-box;
+  padding: 16px 20px 12px;
+  border-radius: 22px;
+  color: var(--ink);
+  background: var(--panel);
+  -webkit-backdrop-filter: blur(24px) saturate(1.6);
+  backdrop-filter: blur(24px) saturate(1.6);
+  box-shadow: inset 0 0 0 1px var(--glass-edge), 0 12px 32px var(--fb-shade);
+  font: 400 14px/1.45 var(--font-ui);
+}
+
+.fb-note h1 {
+  margin: 0 0 4px;
+  font: 650 15px/1.3 var(--font-ui);
+  letter-spacing: -0.005em;
+}
+
+.fb-note p {
+  margin: 0 0 6px;
+  color: var(--ink-2);
+}
+
+.fb-note .fb-reason {
+  color: var(--ink);
+}
+
+.fb-drop {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  top: 0;
+  border-radius: 50%;
+  touch-action: none;
+  cursor: grab;
+  will-change: transform;
+  -webkit-backdrop-filter: blur(1.4px) saturate(1.7) brightness(1.05) contrast(1.04);
+  backdrop-filter: blur(1.4px) saturate(1.7) brightness(1.05) contrast(1.04);
+  background:
+    radial-gradient(circle at 32% 24%, var(--fb-hi) 0, rgba(255, 255, 255, 0) 24%),
+    radial-gradient(circle at 70% 82%, rgba(255, 255, 255, 0.16) 0, rgba(255, 255, 255, 0) 36%),
+    radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0) 66%, rgba(255, 255, 255, 0.08) 100%);
+  box-shadow:
+    inset 0 0 0 1px var(--fb-rim),
+    inset 0 -10px 22px rgba(255, 255, 255, 0.16),
+    inset 0 12px 26px var(--fb-shade),
+    var(--fb-drop-shadow);
+}
+
+.fb-drop.held {
+  cursor: grabbing;
+}
+
+/* Browsers without backdrop-filter still get a frosted-looking disc. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .fb-drop {
+    background-color: rgba(255, 255, 255, 0.32);
+  }
+
+  .fb-note {
+    background: var(--page);
+  }
+}
+
+@media (max-width: 560px) {
+  .fb-note {
+    padding: 14px 16px 10px;
+    font-size: 13.5px;
+  }
+
+  .fb-line {
+    top: 76%;
+  }
+}

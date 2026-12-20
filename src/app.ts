@@ -6,6 +6,7 @@ import { assignParams, defaultParams, PARAM_KEYS, type ParamKey, type Params } f
 import { lightVector } from './render/optics';
 import { Renderer, SCENE_VEC4 } from './render/renderer';
 import { createScenes, type PhotoScene, type SceneDef } from './scenes/scenes';
+import { detectDevice, QUALITY_KEYS, QualityController, startRung, type DeviceClass } from './quality';
 import { radiusOf, World } from './sim/world';
 import { DebugPanel } from './ui/debug-panel';
 import { Toolbar, type UiGlow } from './ui/toolbar';
@@ -53,6 +54,43 @@ declare global {
 
 const HINT_KEY = 'meniscus.hint.v1';
 
+/**
+ * Decodes an image file no larger than `max` texels per side, upright per its EXIF orientation.
+ * createImageBitmap first; Safari 15 lacks some of its options, so an <img> and canvas back it up.
+ */
+async function decodeImage(file: Blob, max: number): Promise<{ src: TexImageSource; w: number; h: number }> {
+  try {
+    let bmp = await createImageBitmap(file, { imageOrientation: 'from-image' } as ImageBitmapOptions);
+    if (bmp.width > max || bmp.height > max) {
+      const s = max / Math.max(bmp.width, bmp.height);
+      const w = Math.round(bmp.width * s);
+      const h = Math.round(bmp.height * s);
+      bmp.close();
+      bmp = await createImageBitmap(file, { imageOrientation: 'from-image', resizeWidth: w, resizeHeight: h, resizeQuality: 'high' } as ImageBitmapOptions);
+      if (bmp.width > max || bmp.height > max) throw new Error('resize options ignored');
+    }
+    return { src: bmp, w: bmp.width, h: bmp.height };
+  } catch {
+    const url = URL.createObjectURL(file);
+    try {
+      const im = new Image();
+      im.decoding = 'async';
+      im.src = url;
+      await im.decode();
+      const s = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(im.naturalWidth * s));
+      c.height = Math.max(1, Math.round(im.naturalHeight * s));
+      const ctx = c.getContext('2d')!;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(im, 0, 0, c.width, c.height);
+      return { src: c, w: c.width, h: c.height };
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+}
+
 export class App {
   readonly canvas: HTMLCanvasElement;
   gl: GL;
@@ -78,6 +116,7 @@ export class App {
   private raf = 0;
   private clock?: string;
   private fpsAcc = { n: 0, t: 0, ms: 16.7 };
+  readonly quality: QualityController;
   private reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   private darkQuery = matchMedia('(prefers-color-scheme: dark)');
   private lost = false;
@@ -86,6 +125,7 @@ export class App {
   private debug: DebugPanel | null = null;
   private bgClock = 0;
   private hintTimer = -1;
+  private lostTimer = -1;
   private camera: MediaStream | null = null;
   private fileInput: HTMLInputElement | null = null;
 
@@ -108,9 +148,27 @@ export class App {
       this.materialId = mat.id;
       Object.assign(this.params, materialTarget(mat));
     }
+    // Quality: the device class picks the starting rung; `quality=` (a class or a rung number) or
+    // any quality key in the URL overrides it, and a fixed rung or key turns the auto mode off.
+    const device = detectDevice();
+    const q = url.get('quality');
+    const qNum = q !== null && q !== '' && Number.isFinite(Number(q)) ? Number(q) : null;
+    const cls = (q === 'desktop' || q === 'tablet' || q === 'phone' ? q : device.cls) as DeviceClass;
+    const pinned = qNum !== null || QUALITY_KEYS.some((k) => url.has(k)) || url.get('autoQuality') === '0';
+    this.quality = new QualityController({ ...device, cls }, qNum ?? startRung(cls), !pinned && !this.frozen, (v) => {
+      Object.assign(this.params, v);
+      this.resize();
+      this.debug?.sync();
+    });
+    Object.assign(this.params, this.quality.values());
+    // Reduced transparency or more contrast: the toolbar glass gets denser behind its text.
+    if (matchMedia('(prefers-reduced-transparency: reduce)').matches || matchMedia('(prefers-contrast: more)').matches) {
+      Object.assign(this.params, { menuTint: 0.86, menuFrost: 6, uiTint: 0.62, uiFrost: 4.6 });
+    }
     const overrides: Record<string, unknown> = {};
     for (const k of PARAM_KEYS) if (url.has(k)) overrides[k] = Number(url.get(k));
     assignParams(this.params, overrides);
+    this.params.autoQuality = this.quality.auto ? 1 : 0;
     this.themeValue = this.resolvedTheme();
     this.world.reducedMotion = this.reducedMotion.matches;
     this.renderer.fadeMs = this.reducedMotion.matches ? 200 : 450;
@@ -170,8 +228,14 @@ export class App {
 
     this.debug = new DebugPanel(root, this.params, {
       change: (k, v) => this.setParam(k, v, true),
-      context: () => ({ background: this.scene.id, material: this.materialId }),
-      stats: () => `${(1000 / this.fpsAcc.ms).toFixed(0)} fps · ${this.world.drops.length} drops · ${this.renderer.canvasW}×${this.renderer.canvasH}`,
+      context: () => ({
+        background: this.scene.id,
+        material: this.materialId,
+        quality: `${this.quality.name}${this.quality.auto ? ' (auto)' : ''}`,
+        device: this.quality.device.cls,
+      }),
+      stats: () =>
+        `${(1000 / this.fpsAcc.ms).toFixed(0)} fps · ${this.world.drops.length} drops · ${this.renderer.canvasW}×${this.renderer.canvasH} · ${this.quality.name}${this.quality.auto ? '' : ' (fixed)'}`,
       bulk: () => {
         this.morph.cancel();
         this.resize();
@@ -204,6 +268,7 @@ export class App {
     if (s === this.scene) return;
     if (this.scene.id === 'photo') this.stopCamera();
     this.scene = s;
+    this.quality.settle(performance.now());
     this.toolbar?.setCurrent('bg', id);
   }
 
@@ -232,6 +297,17 @@ export class App {
   setParam(k: ParamKey, v: number, fromPanel = false) {
     this.params[k] = v;
     if (fromPanel) this.morph.exclude(k);
+    if (k === 'autoQuality') {
+      this.quality.setAuto(v > 0.5, performance.now());
+      if (v > 0.5) Object.assign(this.params, this.quality.values());
+      this.resize();
+      this.debug?.sync();
+    } else if ((QUALITY_KEYS as readonly string[]).includes(k) && fromPanel && this.quality.auto) {
+      // A hand-set quality value pins the quality until auto is switched back on.
+      this.quality.setAuto(false, performance.now());
+      this.params.autoQuality = 0;
+      this.debug?.sync();
+    }
     if (k === 'renderScale' || k === 'fieldScale' || k === 'dprCap' || k === 'shadowRes') this.resize();
     if (k === 'grain') this.renderer.invalidateBackground();
   }
@@ -280,9 +356,14 @@ export class App {
   }
 
   toggleFullscreen() {
-    if (!document.fullscreenEnabled) return;
-    if (document.fullscreenElement) void document.exitFullscreen();
-    else void document.documentElement.requestFullscreen().catch(() => undefined);
+    // Safari before 16.4 only has the webkit-prefixed API (iPad; iPhone has none).
+    const d = document as Document & { webkitFullscreenElement?: Element; webkitExitFullscreen?: () => void };
+    const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
+    if (document.fullscreenElement || d.webkitFullscreenElement) {
+      if (document.exitFullscreen) void document.exitFullscreen().catch(() => undefined);
+      else d.webkitExitFullscreen?.();
+    } else if (el.requestFullscreen) void el.requestFullscreen().catch(() => undefined);
+    else el.webkitRequestFullscreen?.();
   }
 
   choosePhoto() {
@@ -306,17 +387,10 @@ export class App {
     if (!file.type.startsWith('image/')) return;
     try {
       const max = Math.min(this.caps.maxTextureSize, 4096);
-      let bmp = await createImageBitmap(file, { imageOrientation: 'from-image' } as ImageBitmapOptions);
-      if (bmp.width > max || bmp.height > max) {
-        const s = max / Math.max(bmp.width, bmp.height);
-        const w = Math.round(bmp.width * s);
-        const h = Math.round(bmp.height * s);
-        bmp.close();
-        bmp = await createImageBitmap(file, { imageOrientation: 'from-image', resizeWidth: w, resizeHeight: h, resizeQuality: 'high' } as ImageBitmapOptions);
-      }
+      const img = await decodeImage(file, max);
       this.stopCamera();
       const photo = this.scenes.find((s) => s.id === 'photo') as PhotoScene;
-      photo.setImage(bmp, bmp.width, bmp.height);
+      photo.setImage(img.src, img.w, img.h);
       this.renderer.invalidateBackground();
       this.setScene('photo');
     } catch (err) {
@@ -402,6 +476,7 @@ export class App {
     const hCss = Math.max(1, rect.height);
     const dpr = Math.min(window.devicePixelRatio || 1, this.params.dprCap) * this.params.renderScale;
     this.renderer.resize(wCss, hCss, dpr, this.params.fieldScale, this.params.shadowRes);
+    this.quality?.settle(performance.now());
     this.world.bounds = { w: wCss, h: hCss };
     this.toolbar?.layout();
   }
@@ -424,8 +499,10 @@ export class App {
 
   private frame(now: number, live: boolean) {
     if (this.lost) return;
-    const dt = this.last ? Math.min(0.1, (now - this.last) / 1000) : 1 / 60;
+    const interval = this.last ? now - this.last : 0;
+    const dt = this.last ? Math.min(0.1, interval / 1000) : 1 / 60;
     this.last = now;
+    if (live && interval > 0) this.quality.frame(now, interval);
     const uiDt = live ? dt : 1;
     if (live) this.morph.step(this.params, dt);
     if (this.toolbar) {
@@ -636,7 +713,14 @@ export class App {
       e.preventDefault();
       void this.loadPhoto(f);
     });
-    document.addEventListener('fullscreenchange', () => this.toolbar?.setFullscreen(!!document.fullscreenElement));
+    const onFs = () => {
+      const d = document as Document & { webkitFullscreenElement?: Element };
+      this.toolbar?.setFullscreen(!!(document.fullscreenElement || d.webkitFullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', onFs);
+    document.addEventListener('webkitfullscreenchange', onFs);
+    // Safari zooms the page on pinch even with touch-action: none on the canvas's parents.
+    document.addEventListener('gesturestart', (e) => e.preventDefault());
 
     const onResize = () => this.resize();
     window.addEventListener('resize', onResize);
@@ -651,10 +735,21 @@ export class App {
     c.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
       this.lost = true;
+      document.body.classList.add('gl-lost');
+      this.toolbar?.showHint('Restoring graphics…');
+      window.clearTimeout(this.lostTimer);
+      // Some browsers never give a context back (for example after repeated GPU crashes).
+      this.lostTimer = window.setTimeout(() => void this.giveUp('The graphics context was lost and did not come back.'), 6000);
     });
     c.addEventListener('webglcontextrestored', () => {
+      window.clearTimeout(this.lostTimer);
       const gl = createGL(c);
-      if (!gl) return;
+      if (!gl) {
+        void this.giveUp('The graphics context could not be restored.');
+        return;
+      }
+      document.body.classList.remove('gl-lost');
+      this.toolbar?.hideHint();
       this.gl = gl;
       this.caps = readCaps(gl);
       this.scenes.forEach((s) => s.dispose?.(gl));
@@ -664,6 +759,15 @@ export class App {
       this.lost = false;
       this.resize();
     });
+  }
+
+  /** Last resort: the CSS fallback takes over the page. */
+  private async giveUp(reason: string) {
+    this.stop();
+    this.stopCamera();
+    document.body.classList.remove('gl-lost');
+    const { startFallback } = await import('./fallback/fallback');
+    startFallback(this.canvas, reason);
   }
 
   private exposeDebug() {
@@ -727,6 +831,7 @@ export class App {
           area: app.world.totalArea(),
           scene: app.scene.id,
           material: app.materialId,
+          quality: { device: app.quality.device, rung: app.quality.rung, name: app.quality.name, auto: app.quality.auto, log: app.quality.log },
         };
       },
     };

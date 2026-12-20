@@ -97,6 +97,8 @@ export const SCHEMA = {
   fieldScale: p('Render', 'Field scale', 1, 0.25, 1, 0.05, 'Resolution of the distance field'),
   shadowRes: p('Render', 'Shadow resolution', 0.5, 0.2, 1, 0.05, 'Texels per CSS px of the soft shadow field'),
   dprCap: p('Render', 'DPR cap', 2, 1, 3, 0.25),
+  bgRate: p('Render', 'Background rate', 1, 0.25, 1, 0.05, 'Fraction of each animated background\'s frame rate'),
+  autoQuality: p('Render', 'Auto quality', 1, 0, 1, 1, '1: resolution and taps follow the measured frame time'),
   exposure: p('Render', 'Exposure', 1, 0.5, 2, 0.01),
   grain: p('Render', 'Grain', 0.35, 0, 2, 0.01),
   view: p('Render', 'View', 0, 0, 4, 1, '0 final, 1 field, 2 normals, 3 height, 4 refraction'),

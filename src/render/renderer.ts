@@ -242,7 +242,7 @@ export class Renderer {
     const themeChanged = Math.abs(f.theme - this.lastTheme) > 1e-4;
     const ctx = { gl, prog: this.sceneProgram(f.scene), wCss: this.wCss, hCss: this.hCss, pxPerCss: this.pxPerCss, theme: f.theme, time: f.bgTime, clock: f.clock };
     if (sceneChanged && this.lastScene && this.fadeMs > 0 && !this.bgDirty) this.startFade();
-    const frame = f.scene.animated ? Math.floor(f.bgTime * Math.max(1, f.scene.rate)) : -1;
+    const frame = f.scene.animated ? Math.floor(f.bgTime * Math.max(1, f.scene.rate * p.bgRate)) : -1;
     const ticked = f.scene.animated && frame !== this.bgFrame;
     if (this.bgDirty || sceneChanged || themeChanged || ticked || wasFading || this.fadeT < 1 || f.scene.stale?.(ctx)) {
       this.renderBackground(f);

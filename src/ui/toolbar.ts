@@ -171,7 +171,8 @@ export class Toolbar {
       this.bar.append(b);
     }
     // iPhone Safari has no element full screen: hide the button rather than offer a dead one.
-    if (!document.fullscreenEnabled) this.buttons.get('fullscreen')!.hidden = true;
+    const d = document as Document & { webkitFullscreenEnabled?: boolean };
+    if (!document.fullscreenEnabled && !d.webkitFullscreenEnabled) this.buttons.get('fullscreen')!.hidden = true;
     this.root.append(this.bar);
 
     this.menus.set('bg', this.buildMenu('bg', 'Background', scenes, (id) => this.actions.scene(id), [

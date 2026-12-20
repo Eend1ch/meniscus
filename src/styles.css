@@ -483,6 +483,7 @@ body {
     right: 8px;
     bottom: calc(8px + env(safe-area-inset-bottom));
     width: auto;
+    height: 62vh;
     height: 62dvh;
   }
 
@@ -494,6 +495,25 @@ body {
   .hint {
     padding: 0 16px;
     font-size: 13px;
+  }
+}
+
+/* Thumb-sized targets on touch screens: every row, slider and group header is 44 px tall. */
+@media (pointer: coarse) {
+  .prow {
+    min-height: 44px;
+  }
+
+  .prow input[type='range'] {
+    height: 44px;
+  }
+
+  .debug summary {
+    min-height: 44px;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    padding: 0;
   }
 }
 
@@ -512,3 +532,54 @@ body {
   }
 }
 .debug:focus { outline: none; }
+
+/* While the WebGL context is lost the glass is gone; the controls keep a plain frosted backing. */
+body.gl-lost .bar,
+body.gl-lost .menu.open,
+body.gl-lost .hint.on {
+  background: var(--panel);
+  -webkit-backdrop-filter: blur(20px) saturate(1.5);
+  backdrop-filter: blur(20px) saturate(1.5);
+  box-shadow: inset 0 0 0 1px var(--hair);
+}
+
+body.gl-lost .hint.on {
+  border-radius: 20px;
+}
+
+body.gl-lost .menu.open {
+  border-radius: 26px;
+}
+
+/* Controls never wait for a double-tap zoom. */
+.menu,
+.debug {
+  touch-action: manipulation;
+}
+
+@media (prefers-contrast: more) {
+  .item .note,
+  .debug .stats,
+  .prow output,
+  .debug summary {
+    color: var(--ink);
+  }
+}
+
+/* Windows high contrast: the WebGL glass is invisible to it, so the controls get system plates. */
+@media (forced-colors: active) {
+  .bar,
+  .menu.open,
+  .hint.on,
+  .debug {
+    background: Canvas;
+    color: CanvasText;
+    border: 1px solid CanvasText;
+    forced-color-adjust: none;
+  }
+
+  .tool,
+  .item {
+    color: CanvasText;
+  }
+}

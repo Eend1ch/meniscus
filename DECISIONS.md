@@ -108,8 +108,30 @@ Each entry: what was decided, then why.
   Why: your own picture under glass is the most personal background, and mobile Safari needs those attributes.
 
 ## Platform
-- **Quality profiles are picked from pointer type, screen size and measured frame time (rule 7).**
-  Why: desktop gets the full look; phones hold their frame rate without lowering desktop.
+- **One quality ladder of eight rungs: the device class picks the start, measured frame time moves along it.**
+  Why: rule 7; desktop starts at full quality, touch devices start conservatively and climb only when a probe holds 60 fps.
+- **The device class comes from the primary pointer, hover and the screen's short side, never from a touchscreen alone.**
+  Why: hybrid laptops report a fine primary pointer that hovers; only a coarse pointer without hover means touch-first.
+- **Frame rate is judged by the mean rAF interval and its 90th percentile over one-second windows.**
+  Why: vsync quantizes single intervals, so a median can call a juddering 45 fps smooth.
+- **Climbing stops at the first missed probe; slowness steps down at any time, two rungs when far off.**
+  Why: no oscillation, and thermal throttling late in a session is still handled.
+- **A hand-set quality value (panel or URL) pins the quality until Auto quality is switched back on.**
+  Why: the debug panel must show and keep exactly what was set.
+- **The background cross-fade advances by frame time capped at 50 ms, not by the wall clock.**
+  Why: a slow first frame after a switch otherwise ate the whole fade.
+- **Without WebGL2 the page becomes the Type poster in CSS with draggable backdrop-filter circles and a plain message.**
+  Why: rule 4; the circles can be thrown and nudge each other, and the message says honestly what is missing.
+- **A lost context shows "Restoring graphics…" over frosted control plates; after 6 s without a restore, the CSS fallback takes over.**
+  Why: some browsers never give the context back after repeated GPU crashes.
+- **Build target: es2020 plus Safari 15 and Chrome, Edge, Firefox 100.**
+  Why: iOS Safari 15+ is a first-class target, so no newer syntax may reach the bundle.
+- **Safari 15 gaps are bridged: webkit fullscreen, an image-element path when createImageBitmap options fail, vh before dvh, gesturestart blocked.**
+  Why: those are the APIs Safari 15.0 to 15.3 lacks or handles differently.
+- **Reduced transparency or more contrast make the toolbar glass denser; forced colors get system plates.**
+  Why: text over glass must stay legible for those users.
+- **Touch targets are 44 px: tools, menu items, and on coarse pointers the debug rows, sliders and group headers.**
+  Why: rule 7.
 - **Every parameter can be set from the URL, plus `t`, `seed`, `clock`, `theme` and `freeze`.**
   Why: captures and pixel checks are repeatable.
 - **Headless verification uses Chromium with SwiftShader WebGL2.**
