@@ -64,8 +64,8 @@ Each entry: what was decided, then why.
   Why: without it the peanut loses volume mid-merge and visibly shrinks.
 - **A thread tears when its waist falls below rS/`neckStretch` (24), leaving a satellite and two retracting stubs.**
   Why: long glassy threads before pinch-off, as in Rayleigh–Plateau breakup; the satellite gives the tear a beat.
-- **A thread that touches a third drop strings it like a bead: two threads, one to each end, and the crossed liquid joins the drop. A droplet thinner than the thread is swallowed.**
-  Why: liquid wets liquid; a thread used to pass through other drops untouched. The thread's liquid is shared by length, so area stays conserved.
+- **A drop that crosses a thread cuts it: the crossed liquid joins the drop, the ends snap back as stubs, no bond forms. Only droplets of 6 px or less, thinner than the thread, are absorbed into it.**
+  Why: a thread used to pass through other drops. Stringing the drop as a bead was tried and dropped: the bead's two threads chained drops together and dragged them into odd hourglasses.
 - **Slow contact coalesces; an impact faster than `bounceSpeed` bounces with squash.**
   Why: drops feel elastic when thrown and viscous when nudged.
 - **Rim press pulls a tendril, centre press moves the drop, double tap splits a drop or spawns one.**

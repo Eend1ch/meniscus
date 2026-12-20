@@ -107,11 +107,11 @@ describe('tendrils', () => {
     expectClose(w.totalArea(), a0);
   });
 
-  it('a drop that meets a thread is strung on it, and a droplet is swallowed by it', () => {
+  it('a drop that crosses a thread cuts it, and a droplet is absorbed by it', () => {
     const w = makeWorld();
     const d = w.addDrop(500, 500, 150);
     w.press(1, 630, 500, 6);
-    // Pull until the tendril is a thread, then keep holding the tip.
+    // Pull until the tendril is a long thread, then keep holding the tip.
     let thread = null as (typeof w.bonds)[number] | null;
     const span = (b: (typeof w.bonds)[number]) => Math.hypot(b.b.x - b.a.x, b.b.y - b.a.y) - radiusOf(b.a.area) - radiusOf(b.b.area);
     const n = Math.round(1.2 / STEP);
@@ -122,31 +122,28 @@ describe('tendrils', () => {
     }
     expect(thread).not.toBeNull();
     const tip = w.grabbedBy(1)!;
-    const a0 = w.totalArea();
     // A droplet thinner than the thread disappears into it.
-    const x0 = d.x + radiusOf(d.area) + 8;
-    const tiny = w.addDrop(x0, 500, Math.max(1, 0.5 * thread!.w));
+    const tiny = w.addDrop(d.x + radiusOf(d.area) + 8, 500, Math.max(1, Math.min(0.5 * thread!.w, 5)));
     const a1 = w.totalArea();
     w.step(STEP);
     expect(w.drops.includes(tiny)).toBe(false);
+    expect(w.bonds.includes(thread!)).toBe(true);
     expectClose(w.totalArea(), a1);
-    // A drop placed across the thread becomes a bead with a thread to each end.
+    // A drop placed across the thread cuts it: no bond survives or forms, the ends retract.
     const xb = (d.x + radiusOf(d.area) + tip.x - radiusOf(tip.area)) / 2;
-    const bead = w.addDrop(xb, 500 + 6, 24);
+    const knife = w.addDrop(xb, 500 + 6, 24);
+    const before = knife.area;
     const a2 = w.totalArea();
     w.step(STEP);
-    const joins = (p: typeof d, q: typeof d) => w.bonds.some((b) => (b.a === p && b.b === q) || (b.a === q && b.b === p));
-    expect(joins(d, tip)).toBe(false);
-    expect(joins(d, bead)).toBe(true);
-    expect(joins(bead, tip)).toBe(true);
+    expect(w.bonds.length).toBe(0);
+    expect(knife.area).toBeGreaterThan(before);
+    expect(w.stubs.length).toBeGreaterThan(0);
     expectClose(w.totalArea(), a2);
-    // Pulled on, the beaded threads thin and tear like any other.
-    drag(w, 1, tip.grab!.tx, 500, 500, 0, 1.2, () => expectClose(w.totalArea(), a2));
     w.release(1, 0, 0);
-    run(w, 2);
+    run(w, 1.5);
+    expect(w.stubs.length).toBe(0);
     for (const dr of w.drops) expect(Number.isFinite(dr.x) && Number.isFinite(dr.y)).toBe(true);
     expectClose(w.totalArea(), a2);
-    expect(a2).toBeGreaterThan(a0);
   });
 
   it('a press in the centre moves the whole drop', () => {

@@ -629,9 +629,10 @@ export class World {
   }
 
   /**
-   * A thread that touches a third drop wets it. A drop at least as thick as the thread is strung on
-   * it like a bead: the thread becomes two, one to each end, and the liquid it crossed joins the
-   * drop. A droplet thinner than the thread is swallowed by it instead.
+   * A drop that crosses a thread cuts it: the liquid it crosses joins the drop and the two ends
+   * snap back into their drops, as after a tear. No new bond forms, so drops never chain up.
+   * A droplet thinner than the thread is absorbed by it; a young thread still thicker than the
+   * drop is left alone, and the drop meets one of its ends and merges as usual.
    */
   private threadContacts() {
     for (const bd of this.bonds.slice()) {
@@ -661,14 +662,15 @@ export class World {
         if (off >= reach) continue;
         // A drop already joined to either end is part of the same body of liquid.
         if (this.bonded(A, C) || this.bonded(B, C)) continue;
-        if (rC < 1.2 * w) {
+        if (rC <= Math.min(w, 6)) {
           if (this.free(C)) {
             bd.area += C.area;
             this.drops.splice(this.drops.indexOf(C), 1);
           }
           continue;
         }
-        this.string(bd, C, along / Lt, Math.min(Lt, 2 * Math.sqrt(reach * reach - off * off)) / Lt, ux, uy);
+        if (w > 0.6 * rC) continue;
+        this.cut(bd, C, along / Lt, Math.min(Lt, 2 * Math.sqrt(reach * reach - off * off)), Lt, ux, uy);
         break;
       }
     }
@@ -683,32 +685,28 @@ export class World {
     return true;
   }
 
-  /** Strings drop C on thread bd at fraction t of its length; `chord` of it lies inside C. */
-  private string(bd: Bond, C: Drop, t: number, chord: number, ux: number, uy: number) {
+  /** Drop C cuts thread bd at fraction t of its exposed length Lt; `chord` px of it lie inside C. */
+  private cut(bd: Bond, C: Drop, t: number, chord: number, Lt: number, ux: number, uy: number) {
     const A = bd.a;
     const B = bd.b;
-    const inside = bd.area * chord;
+    this.removeBond(bd);
+    const inside = (bd.area * chord) / Lt;
     // The crossed liquid moves with the thread at that point.
     const vx = A.vx * (1 - t) + B.vx * t;
     const vy = A.vy * (1 - t) + B.vy * t;
     C.vx = (C.vx * C.area + vx * inside) / (C.area + inside);
     C.vy = (C.vy * C.area + vy * inside) / (C.area + inside);
     C.area += inside;
-    this.removeBond(bd);
-    // The thread meets the bead from both sides: an elongation along it, no teardrop.
-    this.bump(C, ux, uy, inside / 2);
-    this.bump(C, -ux, -uy, inside / 2);
+    this.bump(C, -uy, ux, inside);
+    // The ends run from each drop to the edges of the cut, and snap back like a torn thread's.
+    const la = Math.max(0, t * Lt - chord / 2);
+    const lb = Math.max(0, (1 - t) * Lt - chord / 2);
     const rest = bd.area - inside;
-    if (!this.neckRoom()) {
-      // No neck left to draw: the bead takes the whole thread and both ends spring free.
-      C.area += rest;
-      return;
-    }
-    const keep = { thread: true, m: 1, w: bd.w, wt: bd.w, cap: bd.cap };
-    this.bonds.push(
-      this.makeBond(A, C, { ...keep, area: rest * t }),
-      this.makeBond(C, B, { ...keep, area: rest * (1 - t) }),
-    );
+    const sa = la + lb > 0 ? (rest * la) / (la + lb) : rest / 2;
+    this.addStub(A, ux, uy, la, sa);
+    this.addStub(B, -ux, -uy, lb, rest - sa);
+    A.cool = Math.max(A.cool, 0.3);
+    B.cool = Math.max(B.cool, 0.3);
   }
 
   private updateBonds(dt: number) {

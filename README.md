@@ -11,7 +11,7 @@ Liquid-glass drops you can drag, merge and tear. Raw WebGL2 + SDF shaders, no li
 ## Features
 
 - Glass drops with refraction, spectral dispersion, frost, Fresnel reflections, caustics and soft shadows.
-- Drops merge through a viscous neck, stretch into threads when pulled by the rim, tear into satellites and split on a double tap. A drop that meets a thread is strung on it like a bead; a droplet is swallowed by it. Area is conserved.
+- Drops merge through a viscous neck, stretch into threads when pulled by the rim, tear into satellites and split on a double tap. A drop that crosses a thread cuts it and the ends snap back. Area is conserved.
 - Six materials that morph into each other: Clear, Frost, Water, Honey, Mercury and Bubble (thin-film interference).
 - Six backgrounds, each with its own light and dark design: a live typographic clock, a Swiss grid, moiré rings, a halftone aurora, bokeh, and your own photo or camera.
 - A glass toolbar whose menus bud out of their buttons, and which drops bounce off.
@@ -47,7 +47,7 @@ Every push to `main` runs the tests, builds the site and deploys it to GitHub Pa
 | Drag the edge of a drop | Pull a thread out of it; pull far enough and it tears |
 | Double-click or double-tap a drop | Split it in two |
 | Push drops together | They merge |
-| Throw a drop across a thread | It is strung on it |
+| Throw a drop across a thread | It cuts it |
 
 | Key | Action |
 | --- | --- |
