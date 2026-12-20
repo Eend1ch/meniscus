@@ -8,9 +8,10 @@ layout(std140) uniform Scene {
   vec4 sMode[MAX_DROPS];      // a2x, a2y, a3x, a3y
   vec4 sAttr[MAX_DROPS];      // hue, material mix, bounding radius, spare
   vec4 sNeckA[MAX_NECKS];     // ax, ay, bx, by (drop centers)
-  vec4 sNeckB[MAX_NECKS];     // ra, rb (end radii), waist half-width, k
-  vec4 sNeckC[MAX_NECKS];     // Ra, Rb (drop radii), hsA, hsB
-  vec4 sNeckD[MAX_NECKS];     // hueA, hueB, profile exponent, spare
+  vec4 sNeckB[MAX_NECKS];     // fa, fb (radii at the span ends), waist half-width, k
+  vec4 sNeckC[MAX_NECKS];     // Ra, Rb (drop radii, drive height), hsA, hsB
+  vec4 sNeckD[MAX_NECKS];     // hueA, hueB, profile exponent, waist position tw
+  vec4 sNeckE[MAX_NECKS];     // t0, t1 (span ends along a->b), spare, spare
   vec4 sBoxA[MAX_BOXES];      // cx, cy, half width, half height
   vec4 sBoxB[MAX_BOXES];      // corner radius, k, height scale, material mix
 };
@@ -45,10 +46,15 @@ void dropField(int i, vec2 p, out float d, out vec2 g) {
   g = grad / gm;
 }
 
-void neckField(int i, vec2 p, out float d, out vec2 g, out float t) {
+// Neck: a capsule from a to b whose radius narrows to the waist w at tw and widens to fa / fb
+// at the span ends t0 / t1; outside the span the radius stays at fa / fb.
+// Coalescences span centre to centre; threads and stubs span the exposed length.
+void neckField(int i, vec2 p, out float d, out vec2 g, out float t, out float rl) {
   vec4 A = sNeckA[i];
   vec4 B = sNeckB[i];
-  float n = max(sNeckD[i].z, 1.0);
+  vec4 E = sNeckD[i];
+  vec4 S = sNeckE[i];
+  float n = max(E.z, 1.0);
   vec2 a = A.xy;
   vec2 ba = A.zw - a;
   float L2 = max(dot(ba, ba), 1e-3);
@@ -56,18 +62,28 @@ void neckField(int i, vec2 p, out float d, out vec2 g, out float t) {
   t = sat(tt);
   vec2 dv = p - (a + ba * t);
   float dl = length(dv);
-  float x = 2.0 * t - 1.0;
-  float ax = abs(x);
-  float sx = pow(ax, n);
-  float rEnd = mix(B.x, B.y, t);
-  float r = B.z + (rEnd - B.z) * sx;
-  float drdt = (B.y - B.x) * sx + (rEnd - B.z) * 2.0 * n * pow(max(ax, 1e-4), n - 1.0) * sign(x);
+  float tw = E.w;
+  bool left = t < tw;
+  float span = max(left ? tw - S.x : S.y - tw, 1e-4);
+  float x = (t - tw) / span;
+  float ax = min(abs(x), 1.0);
+  float rEnd = left ? B.x : B.y;
+  // f(a) = (n+1) a^n - n a^(n+1): flat at the waist and at the span ends, so the gradient is
+  // continuous everywhere and the first-order distance below has no seams.
+  float an1 = pow(max(ax, 1e-4), n - 1.0);
+  rl = B.z + (rEnd - B.z) * an1 * ax * ((n + 1.0) - n * ax);
+  float drdt = (rEnd - B.z) * n * (n + 1.0) * an1 * (1.0 - ax) * sign(x) / span;
   vec2 nrm = dl > 1e-4 ? dv / dl : vec2(0.0);
   vec2 dtdp = (tt > 0.0 && tt < 1.0) ? ba / L2 : vec2(0.0);
   vec2 grad = nrm - drdt * dtdp;
-  float gm = max(length(grad), 1e-3);
-  d = (dl - r) / gm;
+  // Capping the correction keeps any steep remnant from collapsing the far field.
+  float gm = clamp(length(grad), 1e-3, 4.0);
+  d = (dl - rl) / gm;
   g = grad / gm;
+  // Far from the surface the first-order estimate can fall below a hard bound: the neck lies
+  // inside the capsule of its widest radius.
+  float far = dl - max(max(B.x, B.y), B.z);
+  if (far > d) { d = far; g = nrm; }
 }
 
 void boxField(int i, vec2 p, out float d, out vec2 g) {
@@ -107,15 +123,16 @@ Hit sceneField(vec2 p) {
   }
   for (int i = 0; i < MAX_NECKS; i++) {
     if (i >= nn) break;
-    float d; vec2 g; float t;
-    neckField(i, p, d, g, t);
+    float d; vec2 g; float t; float rl;
+    neckField(i, p, d, g, t, rl);
     vec4 B = sNeckB[i];
     if (d > h.d + B.w) continue;
     vec4 C = sNeckC[i];
     vec4 E = sNeckD[i];
     h.d = smin(h.d, d, B.w, w);
     h.g = mix(h.g, g, w);
-    h.R = mix(h.R, mix(C.x, C.y, t), w);
+    // A thin thread stands about as tall as it is wide, not as tall as its drops.
+    h.R = mix(h.R, clamp(2.2 * rl, 4.0, max(mix(C.x, C.y, t), 4.0)), w);
     h.hs = mix(h.hs, mix(C.z, C.w, t), w);
     h.mat = mix(h.mat, 0.0, w);
     h.hue = mix(h.hue, mix(E.x, E.y, t), w);

@@ -33,6 +33,12 @@ Each entry: what was decided, then why.
   Why: tuned on 2x captures for a clear centre, crisp rim and subtle but visible fringes.
 - **Output is tone-mapped (shoulder at 0.8), dithered, and drawn in display-P3 where supported.**
   Why: highlights roll off softly, gradients do not band, and wide-gamut screens get richer ink.
+- **Necks are span capsules with the seam-free profile f(a) = (n+1)aⁿ − n·aⁿ⁺¹, slope-limited radii and a far-field bound.**
+  Why: zero slope at the waist and at the span ends leaves no crease where a neck meets a drop, and the bound keeps the SDF valid for steep stubs.
+- **A half-res shadow pass shifts every shape toward the light by its own height.**
+  Why: each drop and satellite casts its own tight shadow; one global offset doubled small beads.
+- **Small drops get a bevel capped at 0.72R and float lower.**
+  Why: they keep a clear window instead of turning into all-rim marbles.
 
 ## Scene and physics
 - **The first background, "Type", is a giant live clock with graduations and meniscus copy.**
@@ -41,6 +47,20 @@ Each entry: what was decided, then why.
   Why: stable at any stiffness or frame rate, and deterministic for tests and captures.
 - **Shape modes n = 2, 3 with frequency ∝ R^-1.5 (Rayleigh).**
   Why: small drops quiver fast and big ones wobble slowly, which reads as surface tension.
+- **Drops connect through bonds: a coalescence neck that opens over `mergeTime`, then a thread with conserved area.**
+  Why: one model covers merging, stretching and tearing, and total area (drops, threads, stubs) is conserved to 1e-7.
+- **Coalescence inflates both drops so the union keeps its area (circle-lens fixed point).**
+  Why: without it the peanut loses volume mid-merge and visibly shrinks.
+- **A thread tears when its waist falls below rS/`neckStretch` (24), leaving a satellite and two retracting stubs.**
+  Why: long glassy threads before pinch-off, as in Rayleigh–Plateau breakup; the satellite gives the tear a beat.
+- **Slow contact coalesces; an impact faster than `bounceSpeed` bounces with squash.**
+  Why: drops feel elastic when thrown and viscous when nudged.
+- **Rim press pulls a tendril, centre press moves the drop, double tap splits a drop or spawns one.**
+  Why: one pointer gives three distinct liquid gestures without modes.
+- **Split is a servo-driven division whose waist pinches as the halves part.**
+  Why: it reads as a dividing cell and tears in about 0.8 s instead of stretching into a pill.
+- **The opening composition is a hero drop plus two companions on a diagonal.**
+  Why: it shows at once that these are separate drops that can merge, while the type stays readable.
 
 ## Platform
 - **Quality profiles are picked from pointer type, screen size and measured frame time (rule 7).**

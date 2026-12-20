@@ -1,0 +1,186 @@
+import { describe, expect, it } from 'vitest';
+import { defaultParams } from '../src/params';
+import { inflation, lensArea, radiusOf, rng, STEP, World } from '../src/sim/world';
+
+function makeWorld(seed = 1) {
+  const p = defaultParams();
+  p.drift = 0;
+  const w = new World(p, seed);
+  w.bounds = { w: 1600, h: 1000 };
+  return w;
+}
+
+const run = (w: World, seconds: number) => {
+  for (let i = 0, n = Math.round(seconds / STEP); i < n; i++) w.step(STEP);
+};
+
+const expectClose = (a: number, b: number, rel = 1e-9) =>
+  expect(Math.abs(a - b)).toBeLessThanOrEqual(rel * Math.max(1, Math.abs(b)));
+
+/** Drags pointer `id` from its current spot by (dx, dy) over `seconds`, stepping the world. */
+function drag(w: World, id: number, x0: number, y0: number, dx: number, dy: number, seconds: number, check?: () => void) {
+  const n = Math.round(seconds / STEP);
+  for (let i = 1; i <= n; i++) {
+    w.moveGrab(id, x0 + (dx * i) / n, y0 + (dy * i) / n);
+    w.step(STEP);
+    check?.();
+  }
+}
+
+describe('geometry', () => {
+  it('lens area has the right limits', () => {
+    expect(lensArea(120, 50, 60)).toBe(0);
+    expectClose(lensArea(0, 50, 60), Math.PI * 2500);
+    expectClose(lensArea(40, 30, 50), lensArea(40, 50, 30));
+  });
+
+  it('inflation keeps the union of two overlapping circles at their total area', () => {
+    for (const [d, r1, r2] of [[0, 50, 50], [20, 50, 50], [60, 40, 70], [100, 50, 50], [10, 80, 20]]) {
+      const s = inflation(d, r1, r2);
+      const union = Math.PI * s * s * (r1 * r1 + r2 * r2) - lensArea(d, s * r1, s * r2);
+      expectClose(union, Math.PI * (r1 * r1 + r2 * r2), 2e-3);
+    }
+  });
+});
+
+describe('coalescence', () => {
+  it('two drops that meet gently merge into one and keep their area', () => {
+    const w = makeWorld();
+    w.addDrop(700, 500, 60);
+    const b = w.addDrop(818, 500, 55);
+    b.vx = -80;
+    const a0 = w.totalArea();
+    run(w, 2);
+    expect(w.drops.length).toBe(1);
+    expect(w.bonds.length).toBe(0);
+    expectClose(w.totalArea(), a0);
+    expectClose(radiusOf(w.drops[0].area), Math.hypot(60, 55), 1e-9);
+  });
+
+  it('fast impacts bounce instead of merging', () => {
+    const w = makeWorld();
+    const a = w.addDrop(600, 500, 50);
+    const b = w.addDrop(720, 500, 50);
+    a.vx = 1400;
+    b.vx = -1400;
+    run(w, 0.12);
+    expect(w.drops.length).toBe(2);
+    expect(a.vx).toBeLessThan(0);
+    expect(b.vx).toBeGreaterThan(0);
+  });
+});
+
+describe('tendrils', () => {
+  it('pulling from the rim grows a tip, thins the thread and tears it', () => {
+    const w = makeWorld();
+    const d = w.addDrop(700, 500, 150);
+    const a0 = w.totalArea();
+    expect(w.press(1, 830, 500, 6)).toBe(d);
+    let maxBonds = 0;
+    drag(w, 1, 830, 500, 520, 0, 1.6, () => {
+      maxBonds = Math.max(maxBonds, w.bonds.length);
+      expectClose(w.totalArea(), a0);
+    });
+    const tip = w.grabbedBy(1);
+    expect(maxBonds).toBeGreaterThan(0);
+    expect(tip).not.toBeNull();
+    expect(tip).not.toBe(d);
+    expect(w.bonds.some((b) => (b.a === d && b.b === tip) || (b.a === tip && b.b === d))).toBe(false);
+    expect(radiusOf(tip!.area)).toBeGreaterThan(20);
+    w.release(1, 0, 0);
+    run(w, 1.5);
+    expect(w.stubs.length).toBe(0);
+    expectClose(w.totalArea(), a0);
+  });
+
+  it('a short pull that is let go snaps back into the drop', () => {
+    const w = makeWorld();
+    w.addDrop(700, 500, 150);
+    const a0 = w.totalArea();
+    w.press(1, 830, 500, 6);
+    drag(w, 1, 830, 500, 70, 0, 0.3);
+    expect(w.drops.length).toBe(2);
+    w.release(1, 0, 0);
+    run(w, 2.5);
+    expect(w.drops.length).toBe(1);
+    expect(w.bonds.length).toBe(0);
+    expectClose(w.totalArea(), a0);
+  });
+
+  it('a press in the centre moves the whole drop', () => {
+    const w = makeWorld();
+    const d = w.addDrop(700, 500, 150);
+    w.press(1, 710, 505, 6);
+    drag(w, 1, 710, 505, 200, 0, 0.5);
+    run(w, 0.3);
+    expect(w.drops.length).toBe(1);
+    expect(d.x).toBeGreaterThan(850);
+  });
+});
+
+describe('split', () => {
+  it('splits a drop into separate drops and keeps the area', () => {
+    const w = makeWorld();
+    const d = w.addDrop(800, 500, 120);
+    const a0 = w.totalArea();
+    expect(w.split(d)).toBe(true);
+    let tore = false;
+    for (let i = 0; i < 2.5 / STEP; i++) {
+      w.step(STEP);
+      if (w.bonds.length === 0 && w.drops.length >= 2) tore = true;
+    }
+    expect(tore).toBe(true);
+    expect(w.drops.length).toBeGreaterThanOrEqual(2);
+    expectClose(w.totalArea(), a0);
+  });
+});
+
+describe('stability', () => {
+  function busy(seed: number) {
+    const w = makeWorld(seed);
+    const r = rng(seed * 31 + 7);
+    for (let i = 0; i < 24; i++) w.addDrop(100 + r() * 1400, 100 + r() * 800, 18 + r() * 70);
+    const a0 = w.totalArea();
+    for (let k = 0; k < 30; k++) {
+      const pickDrop = w.drops[Math.floor(r() * w.drops.length)];
+      if (!pickDrop) break;
+      if (r() < 0.25) {
+        w.split(pickDrop);
+        run(w, 0.4);
+        continue;
+      }
+      const rad = radiusOf(pickDrop.area);
+      const ang = r() * Math.PI * 2;
+      const at = r() < 0.5 ? 0.2 : 0.85;
+      const x = pickDrop.x + Math.cos(ang) * rad * at;
+      const y = pickDrop.y + Math.sin(ang) * rad * at;
+      const id = 1 + (k % 3);
+      w.press(id, x, y, 6);
+      const sp = 300 + r() * 900;
+      const dir = r() * Math.PI * 2;
+      drag(w, id, x, y, Math.cos(dir) * sp * 0.4, Math.sin(dir) * sp * 0.4, 0.4);
+      w.release(id, Math.cos(dir) * sp, Math.sin(dir) * sp);
+      run(w, 0.25);
+    }
+    run(w, 3);
+    return { w, a0 };
+  }
+
+  it('a busy scene stays finite, inside the walls and conserves area', () => {
+    const { w, a0 } = busy(3);
+    for (const d of w.drops) {
+      for (const v of [d.x, d.y, d.vx, d.vy, d.area, d.m2x, d.m2y, d.m3x, d.m3y]) expect(Number.isFinite(v)).toBe(true);
+      const r = radiusOf(d.area);
+      expect(d.x).toBeGreaterThanOrEqual(r - 1);
+      expect(d.x).toBeLessThanOrEqual(w.bounds.w - r + 1);
+      expect(d.area).toBeGreaterThan(0);
+    }
+    for (const b of w.bonds) expect(Number.isFinite(b.w)).toBe(true);
+    expectClose(w.totalArea(), a0, 1e-7);
+  });
+
+  it('is deterministic for a seed', () => {
+    const snap = (w: World) => JSON.stringify(w.drops.map((d) => [d.x.toFixed(6), d.y.toFixed(6), d.area.toFixed(6)]));
+    expect(snap(busy(5).w)).toBe(snap(busy(5).w));
+  });
+});

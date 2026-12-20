@@ -8,6 +8,7 @@
 uniform sampler2D uBg;       // background, linear color, mip chain = blur pyramid
 uniform sampler2D uField0;   // d, grad, R
 uniform sampler2D uField1;   // height scale, material mix, hue
+uniform sampler2D uShadow;   // shadow field: d of shapes moved by their own height, R, height scale
 uniform vec2 uViewCss;
 uniform vec2 uRes;
 uniform float uPxPerCss;
@@ -23,7 +24,7 @@ uniform vec2 uIorSpan;           // IOR offsets of the first and last tap
 uniform vec3 uLight;             // direction toward the key light (x right, y down, z to viewer)
 uniform vec3 uLightColor;
 uniform vec4 uShadowA;           // strength, softness px, caustics, contact
-uniform vec4 uShadowB;           // contact radius px, offset x, offset y, unused
+uniform vec4 uShadowB;           // contact radius px, unused
 uniform vec4 uEnv;               // intensity, theme (0 light, 1 dark), time, unused
 uniform vec3 uTintColor;         // theme glass tint (linear)
 uniform vec4 uGlow[4];           // x, y, radius, intensity
@@ -98,11 +99,10 @@ vec3 bg(vec2 q, float lod) {
 // Light reaching the background at q: glass shadow ring, focused caustic core, contact shadow.
 vec3 surfaceLight(vec2 q, vec3 liquid, float density) {
   float dc = texture(uField0, uvOf(q)).x;
-  vec2 qs = q + uShadowB.yz;
-  vec4 fs = texture(uField0, uvOf(qs));
-  float hs = texture(uField1, uvOf(qs)).x;
-  float ds = fs.x;
-  float Rs = max(fs.w, 4.0);
+  vec4 sh = texture(uShadow, uvOf(q));
+  float hs = sh.z;
+  float ds = sh.x;
+  float Rs = max(sh.y, 4.0);
   float soft = uShadowA.y;
   float outer = 1.0 - smoothstep(-0.25 * soft, soft, ds);
   float inner = smoothstep(-0.32 * Rs, 0.0, ds);
@@ -145,10 +145,16 @@ float ggx(float ndh, float a) {
   return a2 / (PI * d * d);
 }
 
+// Bevel width: a rim band that never covers the whole drop, so even small drops keep a clear
+// window in the middle.
+float bevelOf(float R, Mat m) {
+  return max(min(0.72 * R, m.rimW + m.profile * R), 1.0);
+}
+
 // Height h and slope dh/dt at depth t inside the edge. Small drops are domes, big ones slabs.
 vec2 heightProfile(float t, float R, Mat m) {
   float H = m.thick * m.cap * tanh(R / max(m.cap, 1.0));
-  float b = max(min(R, m.rimW + m.profile * R), 1.0);
+  float b = bevelOf(R, m);
   float u = sat(t / b);
   float om = 1.0 - u;
   float pe = m.rimCurve;
@@ -210,11 +216,12 @@ void main() {
     vec2 hp = heightProfile(t, R, m) * hs;
     float h = hp.x;
     vec3 n = normalize(vec3(g * hp.y, 1.0));
-    float b = max(min(R, m.rimW + m.profile * R), 1.0);
+    float b = bevelOf(R, m);
     float rimF = 1.0 - sat(t / b);
 
     // Spectral refraction: offsets for the extreme IORs, interpolated per tap.
-    float gap = m.floatH * hs;
+    // Small drops float lower, so their lensing stays local.
+    float gap = m.floatH * hs * (0.3 + 0.7 * sat(R / 90.0));
     vec2 o0 = refractOffset(n, m.ior + uIorSpan.x * m.disp, h, gap);
     vec2 o1 = refractOffset(n, m.ior + uIorSpan.y * m.disp, h, gap);
     float lim = 2.5 * R + 40.0;

@@ -29,7 +29,10 @@ export interface Debug {
   setParam(k: ParamKey, v: number): void;
   step(seconds: number): void;
   render(): void;
-  pointer(type: 'down' | 'move' | 'up', x: number, y: number, id?: number): void;
+  /** Scripted input; `t` (ms) feeds double-tap detection and defaults to the sim clock. */
+  pointer(type: 'down' | 'move' | 'up', x: number, y: number, id?: number, t?: number): void;
+  split(x: number, y: number): boolean;
+  spawn(x: number, y: number, r?: number): boolean;
   stats(): Record<string, unknown>;
 }
 
@@ -58,6 +61,7 @@ export class App {
   private hover = { x: 0.5, y: 0.5, has: false };
   private lightOffset = { az: 0, el: 0 };
   private last = 0;
+  private lastTap = { t: -1e9, x: 0, y: 0 };
   private frozen: boolean;
   private raf = 0;
   private clock?: string;
@@ -111,10 +115,28 @@ export class App {
 
   private seedDrops() {
     const { w, h } = this.world.bounds;
-    const count = Number(this.url.get('drops') ?? 1);
+    const q = this.url.get('drops');
+    const count = Number(q ?? 3);
     const base = Math.max(56, Math.min(170, Math.min(w, h) * 0.19));
     if (count <= 1) {
       this.world.addDrop(w * 0.56, h * 0.5, base);
+      return;
+    }
+    if (q === null) {
+      // Curated opening: a hero drop and two companions on a diagonal, far enough apart not to attract.
+      const portrait = h > w * 1.1;
+      const hx = portrait ? w * 0.5 : w * 0.56;
+      const hy = portrait ? h * 0.47 : h * 0.5;
+      const comp: [number, number, number][] = portrait
+        ? [[-0.9, 1.95, 0.42], [0.85, -1.85, 0.22]]
+        : [[-1.75, 0.95, 0.42], [1.6, -1.05, 0.22]];
+      this.world.addDrop(hx, hy, base);
+      for (const [dx, dy, s] of comp) {
+        const r = base * s;
+        const x = Math.min(w - r - 8, Math.max(r + 8, hx + dx * base));
+        const y = Math.min(h - r - 8, Math.max(r + 8, hy + dy * base));
+        this.world.addDrop(x, y, r);
+      }
       return;
     }
     const rnd = this.world.random;
@@ -134,7 +156,7 @@ export class App {
     const wCss = Math.max(1, rect.width);
     const hCss = Math.max(1, rect.height);
     const dpr = Math.min(window.devicePixelRatio || 1, this.params.dprCap) * this.params.renderScale;
-    this.renderer.resize(wCss, hCss, dpr, this.params.fieldScale);
+    this.renderer.resize(wCss, hCss, dpr, this.params.fieldScale, this.params.shadowRes);
     this.world.bounds = { w: wCss, h: hCss };
   }
 
@@ -212,8 +234,8 @@ export class App {
       const target = g.active ? 1 : 0;
       const tau = g.active ? 0.07 : 0.32;
       g.level += (target - g.level) * (1 - Math.exp(-dt / tau));
-      const d = this.world.grabbedBy(g.pointerId);
-      if (d && g.active) g.radius = radiusOf(d.area) * 0.95 + 30;
+      const d = this.world.touching(g.pointerId);
+      if (d && g.active) g.radius = Math.min(radiusOf(d.area) * 0.95 + 30, 150);
     }
     this.glows = this.glows.filter((g) => g.active || g.level > 0.01);
   }
@@ -234,12 +256,29 @@ export class App {
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   }
 
-  private pointerDown(id: number, x: number, y: number, touch: boolean) {
-    const d = this.world.pick(x, y, touch ? 18 : 6);
+  /** Spawn size for a new drop: a share of the screen, varied a little. */
+  private spawnRadius(): number {
+    const { w, h } = this.world.bounds;
+    const base = Math.max(56, Math.min(170, Math.min(w, h) * 0.19));
+    return base * (0.42 + this.world.random() * 0.3);
+  }
+
+  private pointerDown(id: number, x: number, y: number, touch: boolean, now = performance.now()) {
+    const slop = touch ? 18 : 6;
+    const last = this.lastTap;
+    const dbl = now - last.t < 320 && Math.hypot(x - last.x, y - last.y) < (touch ? 28 : 14);
+    this.lastTap = { t: dbl ? -1e9 : now, x, y };
+    if (dbl) {
+      // Double tap: split a drop, or pour a new one onto the desk.
+      const hit = this.world.pick(x, y, slop);
+      if (hit) this.world.split(hit);
+      else this.world.spawn(x, y, this.spawnRadius());
+      return false;
+    }
+    const d = this.world.press(id, x, y, slop);
     if (!d) return false;
-    this.world.grab(d, id, x, y);
-    this.tracks.set(id, { samples: [{ t: performance.now(), x, y }] });
-    this.glows.push({ pointerId: id, x, y, level: 0, active: true, radius: radiusOf(d.area) + 30 });
+    this.tracks.set(id, { samples: [{ t: now, x, y }] });
+    this.glows.push({ pointerId: id, x, y, level: 0, active: true, radius: Math.min(radiusOf(d.area) + 30, 150) });
     this.canvas.classList.add('grabbing');
     return true;
   }
@@ -254,7 +293,7 @@ export class App {
     }
   }
 
-  private pointerUp(id: number) {
+  private pointerUp(id: number, now = performance.now()) {
     const tr = this.tracks.get(id);
     if (!tr) return;
     const s = tr.samples;
@@ -264,7 +303,7 @@ export class App {
     const dt = (last.t - first.t) / 1000;
     const vx = dt > 0.004 ? (last.x - first.x) / dt : 0;
     const vy = dt > 0.004 ? (last.y - first.y) / dt : 0;
-    const stale = performance.now() - last.t > 90;
+    const stale = now - last.t > 90;
     this.world.release(id, stale ? 0 : vx, stale ? 0 : vy);
     this.tracks.delete(id);
     for (const g of this.glows) if (g.pointerId === id) g.active = false;
@@ -330,7 +369,7 @@ export class App {
       world: this.world,
       setParam(k, v) {
         app.params[k] = v;
-        if (k === 'renderScale' || k === 'fieldScale' || k === 'dprCap') app.resize();
+        if (k === 'renderScale' || k === 'fieldScale' || k === 'dprCap' || k === 'shadowRes') app.resize();
         if (k === 'grain') app.renderer.invalidateBackground();
       },
       step(seconds) {
@@ -339,10 +378,18 @@ export class App {
       render() {
         app.frame(performance.now(), false);
       },
-      pointer(type, x, y, id = 1) {
-        if (type === 'down') app.pointerDown(id, x, y, false);
-        else if (type === 'move') app.pointerMove(id, x, y);
-        else app.pointerUp(id);
+      pointer(type, x, y, id = 1, t) {
+        const now = t ?? app.world.time * 1000;
+        if (type === 'down') app.pointerDown(id, x, y, false, now);
+        else if (type === 'move') app.pointerMove(id, x, y, now);
+        else app.pointerUp(id, now);
+      },
+      split(x, y) {
+        const d = app.world.pick(x, y, 6);
+        return d ? app.world.split(d) : false;
+      },
+      spawn(x, y, r) {
+        return !!app.world.spawn(x, y, r ?? app.spawnRadius());
       },
       stats() {
         return {
@@ -351,6 +398,8 @@ export class App {
           pxPerCss: app.renderer.pxPerCss,
           caps: app.caps,
           drops: app.world.drops.length,
+          bonds: app.world.bonds.length,
+          stubs: app.world.stubs.length,
           area: app.world.totalArea(),
         };
       },

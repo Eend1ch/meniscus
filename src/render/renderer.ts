@@ -12,25 +12,12 @@ import bgCommonGlsl from '../shaders/bg-common.glsl?raw';
 import fieldFrag from '../shaders/field.frag?raw';
 import glassFrag from '../shaders/glass.frag?raw';
 import downFrag from '../shaders/down.frag?raw';
+import shadowFrag from '../shaders/shadow.frag?raw';
 import { computeTaps, MAX_TAPS, packDropMaterial, packUiMaterial, type Taps } from './optics';
 
-export const MAX_DROPS = 40;
-export const MAX_NECKS = 32;
-export const MAX_BOXES = 4;
-/** vec4 slots in the Scene uniform block. */
-export const SCENE_VEC4 = 1 + MAX_DROPS * 3 + MAX_NECKS * 4 + MAX_BOXES * 2;
-export const SCENE_OFFSETS = {
-  info: 0,
-  drop: 1,
-  mode: 1 + MAX_DROPS,
-  attr: 1 + MAX_DROPS * 2,
-  neckA: 1 + MAX_DROPS * 3,
-  neckB: 1 + MAX_DROPS * 3 + MAX_NECKS,
-  neckC: 1 + MAX_DROPS * 3 + MAX_NECKS * 2,
-  neckD: 1 + MAX_DROPS * 3 + MAX_NECKS * 3,
-  boxA: 1 + MAX_DROPS * 3 + MAX_NECKS * 4,
-  boxB: 1 + MAX_DROPS * 3 + MAX_NECKS * 4 + MAX_BOXES,
-};
+import { MAX_BOXES, MAX_DROPS, MAX_NECKS, SCENE_OFFSETS, SCENE_VEC4 } from './layout';
+
+export { MAX_BOXES, MAX_DROPS, MAX_NECKS, SCENE_OFFSETS, SCENE_VEC4 };
 
 const CHUNKS = { common: commonGlsl, scene: sceneGlsl, 'bg-common': bgCommonGlsl };
 const DEFINES = { MAX_DROPS, MAX_NECKS, MAX_BOXES, MAX_TAPS };
@@ -54,6 +41,7 @@ export class Renderer {
   private field: Program;
   private glass: Program;
   private down: Program;
+  private shadow: Program;
   private scenePrograms = new Map<string, Program>();
   private ubo: WebGLBuffer;
   private bgTex: WebGLTexture | null = null;
@@ -64,6 +52,10 @@ export class Renderer {
   private fieldFbo: WebGLFramebuffer | null = null;
   private fieldW = 1;
   private fieldH = 1;
+  private shadowTex: WebGLTexture | null = null;
+  private shadowFbo: WebGLFramebuffer | null = null;
+  private shadowW = 1;
+  private shadowH = 1;
   private taps: Taps = computeTaps(8);
   private matA = new Float32Array(32);
   private matB = new Float32Array(32);
@@ -83,7 +75,9 @@ export class Renderer {
     this.field = new Program(gl, FULLSCREEN_VS, preprocess(fieldFrag, CHUNKS, DEFINES), 'field');
     this.glass = new Program(gl, FULLSCREEN_VS, preprocess(glassFrag, CHUNKS, DEFINES), 'glass');
     this.down = new Program(gl, FULLSCREEN_VS, preprocess(downFrag, CHUNKS, DEFINES), 'down');
+    this.shadow = new Program(gl, FULLSCREEN_VS, preprocess(shadowFrag, CHUNKS, DEFINES), 'shadow');
     this.field.block('Scene', 0);
+    this.shadow.block('Scene', 0);
     this.ubo = gl.createBuffer()!;
     gl.bindBuffer(gl.UNIFORM_BUFFER, this.ubo);
     gl.bufferData(gl.UNIFORM_BUFFER, SCENE_VEC4 * 16, gl.DYNAMIC_DRAW);
@@ -109,13 +103,16 @@ export class Renderer {
     this.bgDirty = true;
   }
 
-  resize(wCss: number, hCss: number, pxPerCss: number, fieldScale: number) {
+  resize(wCss: number, hCss: number, pxPerCss: number, fieldScale: number, shadowRes = 0.5) {
     const gl = this.gl;
     const W = Math.max(1, Math.round(wCss * pxPerCss));
     const H = Math.max(1, Math.round(hCss * pxPerCss));
     const fw = Math.max(1, Math.round(W * fieldScale));
     const fh = Math.max(1, Math.round(H * fieldScale));
-    const same = W === this.canvasW && H === this.canvasH && fw === this.fieldW && fh === this.fieldH && this.bgTex;
+    const sw = Math.max(1, Math.round(wCss * shadowRes));
+    const sh = Math.max(1, Math.round(hCss * shadowRes));
+    const same = W === this.canvasW && H === this.canvasH && fw === this.fieldW && fh === this.fieldH &&
+      sw === this.shadowW && sh === this.shadowH && this.bgTex;
     this.wCss = wCss;
     this.hCss = hCss;
     this.pxPerCss = pxPerCss;
@@ -144,6 +141,13 @@ export class Renderer {
     this.fieldH = fh;
     this.fieldTex = [createTexture(gl, fw, fh, specs.field), createTexture(gl, fw, fh, specs.field)];
     this.fieldFbo = createFBO(gl, this.fieldTex);
+
+    if (this.shadowTex) gl.deleteTexture(this.shadowTex);
+    if (this.shadowFbo) gl.deleteFramebuffer(this.shadowFbo);
+    this.shadowW = sw;
+    this.shadowH = sh;
+    this.shadowTex = createTexture(gl, sw, sh, specs.field);
+    this.shadowFbo = createFBO(gl, [this.shadowTex]);
     this.bgDirty = true;
   }
 
@@ -205,6 +209,20 @@ export class Renderer {
     fp.f2('uRes', this.fieldW, this.fieldH);
     drawFullscreen(gl, this.vao);
 
+    // Shadow pass: every shape moved away from the light by its own height.
+    const L = f.light;
+    const lxy = Math.hypot(L[0], L[1]) || 1;
+    const perPx = p.shadowDist / Math.max(0.25, Math.tan(Math.asin(Math.min(0.999, L[2]))));
+    const sp = this.shadow.use();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFbo);
+    gl.viewport(0, 0, this.shadowW, this.shadowH);
+    sp.f2('uViewCss', this.wCss, this.hCss);
+    sp.f2('uRes', this.shadowW, this.shadowH);
+    sp.f3('uShadowDir', L[0] / lxy, L[1] / lxy, perPx);
+    sp.f4('uHeightDrop', p.thickness, p.capillary, p.floatHeight, 0);
+    sp.f4('uHeightUi', p.uiThickness, 1, 3, 0);
+    drawFullscreen(gl, this.vao);
+
     // Glass pass.
     if (this.taps.count !== Math.round(p.taps)) this.taps = computeTaps(p.taps);
     packDropMaterial(p, this.matA);
@@ -215,6 +233,7 @@ export class Renderer {
     g.tex('uBg', 0, this.bgTex);
     g.tex('uField0', 1, this.fieldTex[0]);
     g.tex('uField1', 2, this.fieldTex[1]);
+    g.tex('uShadow', 3, this.shadowTex);
     g.f2('uViewCss', this.wCss, this.hCss);
     g.f2('uRes', this.canvasW, this.canvasH);
     g.f1('uPxPerCss', this.pxPerCss);
@@ -224,15 +243,11 @@ export class Renderer {
     g.i1('uTaps', this.taps.count);
     g.v4('uTapW', this.taps.weights);
     g.f2('uIorSpan', this.taps.span[0], this.taps.span[1]);
-    const L = f.light;
     g.f3('uLight', L[0], L[1], L[2]);
     const lc = f.theme;
     g.f3('uLightColor', 1.0 - 0.05 * lc, 0.99 - 0.02 * lc, 0.97 + 0.03 * lc);
-    const lxy = Math.hypot(L[0], L[1]) || 1;
-    const hRef = p.thickness * p.capillary * 0.75 + p.floatHeight;
-    const dist = (p.shadowDist * hRef) / Math.max(0.25, Math.tan(Math.asin(Math.min(0.999, L[2]))));
     g.f4('uShadowA', p.shadow, p.shadowSoft, p.caustics, p.contact);
-    g.f4('uShadowB', 5 + p.floatHeight * 0.25, (L[0] / lxy) * dist, (L[1] / lxy) * dist, 0);
+    g.f4('uShadowB', 5 + p.floatHeight * 0.25, 0, 0, 0);
     g.f4('uEnv', p.envIntensity, f.theme, f.time, 0);
     const tint = [0.94 - 0.88 * f.theme, 0.945 - 0.883 * f.theme, 0.955 - 0.88 * f.theme];
     g.f3('uTintColor', tint[0], tint[1], tint[2]);
@@ -249,8 +264,10 @@ export class Renderer {
     this.field.dispose();
     this.glass.dispose();
     this.down.dispose();
+    this.shadow.dispose();
     this.scenePrograms.forEach((p) => p.dispose());
     if (this.bgTex) gl.deleteTexture(this.bgTex);
     this.fieldTex.forEach((t) => gl.deleteTexture(t));
+    if (this.shadowTex) gl.deleteTexture(this.shadowTex);
   }
 }
