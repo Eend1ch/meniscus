@@ -108,7 +108,7 @@ None of these is a real GPU or a real phone, and Playwright's WebKit is not Safa
 8. Switch to another app for a minute and come back: the glass returns. If it shows "Restoring graphics…", it should clear within a few seconds.
 9. Low Power Mode on iPhone (30 fps cap): the quality should step down rather than stutter.
 10. A 120 Hz phone (ProMotion, or a high-refresh Android phone): motion is smooth and the rung is sensible.
-11. The frosted debug panel and menus render with blur (backdrop-filter, with the `-webkit-` prefix on Safari).
+11. The debug panel's frosted backing and the drops of the CSS version are blurred (backdrop-filter, with the `-webkit-` prefix on Safari). The toolbar and menu glass is WebGL and does not depend on it.
 12. On iPhone the fullscreen button is hidden; on Android Chrome it works.
 13. The system settings Reduce Motion, Reduce Transparency and Increase Contrast: reduced motion stops idle animation, and the others make the toolbar glass denser.
 14. The CSS version: open the page with `?fallback=1`, and on iPhone also with WebGL 2.0 turned off (Settings › Safari › Advanced › Feature Flags; Experimental Features before iOS 17). The note appears and the drops can be dragged and thrown.
