@@ -35,6 +35,14 @@ Each entry: what was decided, then why.
   Why: highlights roll off softly, gradients do not band, and wide-gamut screens get richer ink.
 - **Necks are span capsules with the seam-free profile f(a) = (n+1)aⁿ − n·aⁿ⁺¹, slope-limited radii and a far-field bound.**
   Why: zero slope at the waist and at the span ends leaves no crease where a neck meets a drop, and the bound keeps the SDF valid for steep stubs.
+- **A neck's distance to its axis is rounded within 0.8 of its waist (a C2 smooth |x|), and its far-field bound is a smooth max.**
+  Why: a plain capsule folds along its axis; with the height taken from the distance, every neck had a seam down its middle and threads looked like gables.
+- **The glass normal uses the field's own gradient, not a normalised one, plus the gradient of the local radius R (a third field target).**
+  Why: normalising restores the fold on the axis, and a neck is lower than its drops: without dh/dR the dip had no shading, so junctions looked flat and boxy.
+- **R in a neck follows the thickness it stands for: 2.2 × its radius, growing past the span's ends, never below the union depth, with smooth clamps.**
+  Why: a thin thread stands about as tall as it is wide, but a thread must not dent the drop it enters, nor a neck pull down a gap that a third drop already fills.
+- **Attributes blend over their own reach (2× the drop reach, 2.5× a neck's) with a C1 weight; necks scale distance by each half's mean slope.**
+  Why: R changed within a few px where a neck met a drop and drew stripes; a local scale bent the far field where an outline turns steeply, which pulled lines into the union.
 - **A half-res shadow pass shifts every shape toward the light by its own height.**
   Why: each drop and satellite casts its own tight shadow; one global offset doubled small beads.
 - **Small drops get a bevel capped at 0.72R and float lower.**
@@ -98,6 +106,8 @@ Each entry: what was decided, then why.
   Why: the larger UI blend radius swallowed nearby drops into a menu.
 - **Menus get more tint and frost than the bar (a panel channel in the field).**
   Why: they carry text, which must stay legible over any background.
+- **The page cannot be text-selected and shows no long-press callout; only inputs and the JSON field opt back in.**
+  Why: on iPhone a long press on a menu selected its labels and raised Copy, Find and Translate over the glass.
 - **The bar and the open menu are obstacles in the physics.**
   Why: drops bounce off the glass furniture instead of sliding under it.
 - **Materials are presets over a subset of parameters, morphed over 0.6 s.**

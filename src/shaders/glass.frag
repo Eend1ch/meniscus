@@ -8,6 +8,7 @@
 uniform sampler2D uBg;       // background, linear color, mip chain = blur pyramid
 uniform sampler2D uField0;   // d, grad, R
 uniform sampler2D uField1;   // height scale, material mix, hue
+uniform sampler2D uField2;   // gradient of the local radius
 uniform sampler2D uShadow;   // shadow field: d of shapes moved by their own height, R, height scale
 uniform vec2 uViewCss;
 uniform vec2 uRes;
@@ -155,17 +156,26 @@ float bevelOf(float R, Mat m) {
   return max(min(0.72 * R, m.rimW + m.profile * R), 1.0);
 }
 
-// Height h and slope dh/dt at depth t inside the edge. Small drops are domes, big ones slabs.
-vec2 heightProfile(float t, float R, Mat m) {
-  float H = m.thick * m.cap * tanhSafe(R / max(m.cap, 1.0));
-  float b = bevelOf(R, m);
+// Height h, slope dh/dt at depth t inside the edge, and dh/dR at that depth.
+// Small drops are domes, big ones slabs.
+vec3 heightProfile(float t, float R, Mat m) {
+  float c = max(m.cap, 1.0);
+  float th = tanhSafe(R / c);
+  float H = m.thick * m.cap * th;
+  float dH = m.thick * m.cap * (1.0 - th * th) / c;
+  float bb = m.rimW + m.profile * R;
+  float b = max(min(0.72 * R, bb), 1.0);
+  float db = b <= 1.0 ? 0.0 : (0.72 * R < bb ? 0.72 : m.profile);
   float u = sat(t / b);
   float om = 1.0 - u;
   float pe = m.rimCurve;
   float s = 1.0 - pow(om, pe);
-  float h = H * pow(max(s, 0.0), 1.0 / pe);
-  float slope = H / b * pow(max(s, 1e-6), 1.0 / pe - 1.0) * pow(om, pe - 1.0);
-  return vec2(h, min(slope, 14.0));
+  float f = pow(max(s, 0.0), 1.0 / pe);
+  float fu = pow(max(s, 1e-6), 1.0 / pe - 1.0) * pow(om, pe - 1.0);
+  float slope = H / b * fu;
+  // A wider bevel moves the same depth to a lower point of the rim.
+  float dhdR = dH * f - (H / b) * fu * u * db;
+  return vec3(H * f, min(slope, 14.0), dhdR);
 }
 
 vec2 refractOffset(vec3 n, float ior, float h, float gap) {
@@ -216,14 +226,17 @@ void main() {
   if (d < aaW * 2.0) {
     float t = max(-d, 0.0);
     float R = max(f0.w, 1.0);
-    vec2 g = f0.yz;
-    float gl = length(g);
-    g = gl > 1e-4 ? g / gl : vec2(0.0, -1.0);
+    // The normal takes the field's own gradient, whose length falls inside blends and on a
+    // neck's axis: normalising it would put the creases back. Rim effects take its direction.
+    vec2 gr = f0.yz;
+    float gl = length(gr);
+    vec2 g = gl > 1e-4 ? gr / gl : vec2(0.0, -1.0);
+    vec2 Rg = f0.w > 1.0 ? texture(uField2, uv).xy : vec2(0.0);
     float hs = sat(f1.x);
 
-    vec2 hp = heightProfile(t, R, m) * hs;
+    vec3 hp = heightProfile(t, R, m) * hs;
     float h = hp.x;
-    vec3 n = normalize(vec3(g * hp.y, 1.0));
+    vec3 n = normalize(vec3(gr * hp.y - Rg * hp.z, 1.0));
     float b = bevelOf(R, m);
     float rimF = 1.0 - sat(t / b);
 

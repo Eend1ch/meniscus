@@ -70,9 +70,9 @@ Every parameter can be set from the URL, for example `?bg=aurora&theme=dark&mate
 Each frame has four passes, all in raw WebGL2 with hand-written GLSL:
 
 1. **Background.** The current scene renders into a half-float texture, then into a mip pyramid that the glass samples for blur and frost. Text comes from a Canvas2D mask drawn once per layout. Animated scenes update at their own rate.
-2. **Field.** One pass evaluates a signed distance field for every drop, neck and toolbar box, blended with a smooth minimum. Drops carry low-order shape modes, so they wobble, squash and grow tips. It stores distance, gradient, local radius, material and panel factors.
+2. **Field.** One pass evaluates a signed distance field for every drop, neck and toolbar box, blended with a smooth minimum. Drops carry low-order shape modes, so they wobble, squash and grow tips. It stores distance, gradient, local radius and its gradient, material and panel factors.
 3. **Shadow.** A half-resolution pass draws the shapes shifted by their height, for the soft shadow, the contact line and the focused caustic under each drop.
-4. **Glass.** A height profile turns distance into a curved surface. Refraction samples the background along a few spectral taps (Cauchy dispersion), then adds absorption, scatter, Fresnel reflection of a small studio, a GGX highlight, a rim light, thin-film color and liquid metal. A soft tonemap and dithering finish the frame.
+4. **Glass.** A height profile turns distance into a curved surface; its normal follows the field's own gradient and the change of local size, so necks dip smoothly between their drops. Refraction samples the background along a few spectral taps (Cauchy dispersion), then adds absorption, scatter, Fresnel reflection of a small studio, a GGX highlight, a rim light, thin-film color and liquid metal. A soft tonemap and dithering finish the frame.
 
 The physics runs at a fixed 240 Hz: springs between drops for merging, an area-preserving neck that thins as it is pulled and tears, and walls and toolbar obstacles that the drops bounce off.
 
@@ -107,7 +107,7 @@ None of these is a real GPU or a real phone, and Playwright's WebKit is not Safa
 2. Five minutes of dragging, then the same reading: heat may lower the rung, and it should not drop to "minimum" on a recent phone.
 3. Scrolling the URL bar away and back, and rotating the phone: the canvas must refit with no gap, stretch or blur, and the toolbar must stay clear of the notch and the home indicator. In landscape, and from a Home Screen bookmark, the poster text (date, scale, column numbers) must stay out of the notch, the rounded corners and the status bar. The first-visit hint must hide the poster's date completely, with no word showing at its end.
 4. Pinch, double-tap zoom and pull-to-refresh must not move the page. Double-tap on a drop splits it; double-tap on empty space pours a new one.
-5. Every tool and menu item is easy to hit with a thumb (44 px). Menus open and close cleanly, and drops bounce off the open menu.
+5. Every tool and menu item is easy to hit with a thumb (44 px). Menus open and close cleanly, and drops bounce off the open menu. A long press on a menu selects no text and raises no Copy / Find / Translate bar.
 6. Camera: the permission prompt, a muted inline picture (no fullscreen player), the rear camera, not mirrored.
 7. Photo: the picker opens; a HEIC photo and a portrait photo appear upright.
 8. Switch to another app for a minute and come back: the glass returns. If it shows "Restoring graphics…", it should clear within a few seconds.
