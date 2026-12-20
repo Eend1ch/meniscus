@@ -1,6 +1,6 @@
 // Shadow pass: the scene SDF with every shape moved away from the light by its own height, so
 // low droplets cast tight shadows and tall drops long ones. Runs at reduced resolution because
-// the shadows are soft. out = (d, local radius, height scale, 0)
+// the shadows are soft. out = (d, local radius, height scale, lens: 1 for drops, 0 for flat UI glass)
 
 #include "common"
 #include "scene"
@@ -15,7 +15,7 @@ out vec4 o;
 
 // How far a caster of radius R sits above the desk, measured at three quarters of its height.
 vec2 lift(float R, float hs, vec4 m) {
-  float H = m.x * m.y * tanh(R / max(m.y, 1.0));
+  float H = m.x * m.y * tanhSafe(R / max(m.y, 1.0));
   float h = 0.75 * H + m.z * (0.3 + 0.7 * sat(R / 90.0));
   return uShadowDir.xy * (uShadowDir.z * h * hs);
 }
@@ -26,6 +26,7 @@ void main() {
   float hd = 1e4;
   float hR = 1.0;
   float hh = 0.0;
+  float hl = 0.0;
   int nd = int(sInfo.x);
   int nn = int(sInfo.y);
   int nb = int(sInfo.z);
@@ -41,6 +42,7 @@ void main() {
     hd = smin(hd, d, k, w);
     hR = mix(hR, D.z, w);
     hh = mix(hh, D.w, w);
+    hl = mix(hl, 1.0, w);
   }
   for (int i = 0; i < MAX_NECKS; i++) {
     if (i >= nn) break;
@@ -56,6 +58,7 @@ void main() {
     hd = smin(hd, d, B.w, w);
     hR = mix(hR, mix(C.x, C.y, t), w);
     hh = mix(hh, mix(C.z, C.w, t), w);
+    hl = mix(hl, 1.0, w);
   }
   for (int i = 0; i < MAX_BOXES; i++) {
     if (i >= nb) break;
@@ -68,6 +71,7 @@ void main() {
     hd = smin(hd, d, B.y, w);
     hR = mix(hR, min(A.z, A.w), w);
     hh = mix(hh, B.z, w);
+    hl = mix(hl, 0.0, w);
   }
-  o = vec4(clamp(hd, -4000.0, 4000.0), hR, hh, 0.0);
+  o = vec4(clamp(hd, -4000.0, 4000.0), hR, hh, hl);
 }

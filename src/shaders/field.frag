@@ -1,5 +1,5 @@
 // Field pass: evaluates the scene SDF once per field texel.
-// out0 = (d, grad.x, grad.y, local radius), out1 = (height scale, material mix, hue, 0)
+// out0 = (d, grad.x, grad.y, local radius), out1 = (height scale, material mix, hue, panel)
 
 #include "common"
 #include "scene"
@@ -16,5 +16,5 @@ void main() {
   Hit h = sceneField(p);
   float d = clamp(h.d, -4000.0, 4000.0);
   o0 = vec4(d, h.g, h.R);
-  o1 = vec4(h.hs, h.mat, h.hue, 0.0);
+  o1 = vec4(h.hs, h.mat, h.hue, h.panel);
 }

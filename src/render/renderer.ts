@@ -13,6 +13,7 @@ import fieldFrag from '../shaders/field.frag?raw';
 import glassFrag from '../shaders/glass.frag?raw';
 import downFrag from '../shaders/down.frag?raw';
 import shadowFrag from '../shaders/shadow.frag?raw';
+import copyFrag from '../shaders/copy.frag?raw';
 import { computeTaps, MAX_TAPS, packDropMaterial, packUiMaterial, type Taps } from './optics';
 
 import { MAX_BOXES, MAX_DROPS, MAX_NECKS, SCENE_OFFSETS, SCENE_VEC4 } from './layout';
@@ -24,6 +25,8 @@ const DEFINES = { MAX_DROPS, MAX_NECKS, MAX_BOXES, MAX_TAPS };
 
 export interface FrameInput {
   time: number;
+  /** Clock of animated backgrounds (held still under reduced motion). */
+  bgTime: number;
   theme: number;
   params: Params;
   scene: SceneDef;
@@ -42,6 +45,7 @@ export class Renderer {
   private glass: Program;
   private down: Program;
   private shadow: Program;
+  private copy: Program;
   private scenePrograms = new Map<string, Program>();
   private ubo: WebGLBuffer;
   private bgTex: WebGLTexture | null = null;
@@ -62,6 +66,14 @@ export class Renderer {
   private lastScene: SceneDef | null = null;
   private lastTheme = -1;
   private bgDirty = true;
+  private bgFrame = -1;
+  private fadeTex: WebGLTexture | null = null;
+  private fadeFbo: WebGLFramebuffer | null = null;
+  /** Cross-fade progress 0..1; advanced by capped frame time so a slow first frame cannot eat it. */
+  private fadeT = 1;
+  private lastRenderMs = 0;
+  /** Background cross-fade length in ms. */
+  fadeMs = 450;
   wCss = 1;
   hCss = 1;
   pxPerCss = 1;
@@ -76,6 +88,7 @@ export class Renderer {
     this.glass = new Program(gl, FULLSCREEN_VS, preprocess(glassFrag, CHUNKS, DEFINES), 'glass');
     this.down = new Program(gl, FULLSCREEN_VS, preprocess(downFrag, CHUNKS, DEFINES), 'down');
     this.shadow = new Program(gl, FULLSCREEN_VS, preprocess(shadowFrag, CHUNKS, DEFINES), 'shadow');
+    this.copy = new Program(gl, FULLSCREEN_VS, preprocess(copyFrag, CHUNKS, DEFINES), 'copy');
     this.field.block('Scene', 0);
     this.shadow.block('Scene', 0);
     this.ubo = gl.createBuffer()!;
@@ -148,6 +161,12 @@ export class Renderer {
     this.shadowH = sh;
     this.shadowTex = createTexture(gl, sw, sh, specs.field);
     this.shadowFbo = createFBO(gl, [this.shadowTex]);
+
+    if (this.fadeTex) gl.deleteTexture(this.fadeTex);
+    if (this.fadeFbo) gl.deleteFramebuffer(this.fadeFbo);
+    this.fadeTex = createTexture(gl, W, H, specs.hdr);
+    this.fadeFbo = createFBO(gl, [this.fadeTex]);
+    this.fadeT = 1;
     this.bgDirty = true;
   }
 
@@ -159,12 +178,26 @@ export class Renderer {
     gl.viewport(0, 0, this.canvasW, this.canvasH);
     prog.f2('uViewCss', this.wCss, this.hCss);
     prog.f2('uRes', this.canvasW, this.canvasH);
-    prog.f1('uTime', f.time);
+    prog.f1('uTime', f.bgTime);
     prog.f1('uTheme', f.theme);
     prog.f1('uSeed', 17.0);
     prog.f1('uGrain', f.params.grain);
-    s.bind({ gl, prog, wCss: this.wCss, hCss: this.hCss, pxPerCss: this.pxPerCss, theme: f.theme, time: f.time, clock: f.clock });
+    s.bind({ gl, prog, wCss: this.wCss, hCss: this.hCss, pxPerCss: this.pxPerCss, theme: f.theme, time: f.bgTime, clock: f.clock });
     drawFullscreen(gl, this.vao);
+
+    // Cross-fade from the previous background.
+    const fade = this.fadeT;
+    if (fade < 1) {
+      const e = fade * fade * (3 - 2 * fade);
+      const c = this.copy.use();
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      c.tex('uSrc', 0, this.fadeTex);
+      c.f2('uRes', this.canvasW, this.canvasH);
+      c.f1('uAlpha', 1 - e);
+      drawFullscreen(gl, this.vao);
+      gl.disable(gl.BLEND);
+    }
 
     // Blur pyramid: each level is a filtered half of the previous one.
     const down = this.down.use();
@@ -185,17 +218,38 @@ export class Renderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, this.bgLevels - 1);
   }
 
+  /** Snapshot the current background so the next one can fade in over it. */
+  private startFade() {
+    const gl = this.gl;
+    if (!this.fadeFbo || !this.bgFbos[0]) return;
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.bgFbos[0]);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.fadeFbo);
+    gl.blitFramebuffer(0, 0, this.canvasW, this.canvasH, 0, 0, this.canvasW, this.canvasH, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+    this.fadeT = 0;
+  }
+
   render(f: FrameInput) {
     const gl = this.gl;
     const p = f.params;
     const sceneChanged = f.scene !== this.lastScene;
+    const now = performance.now();
+    const dtMs = this.lastRenderMs > 0 ? Math.min(50, Math.max(0, now - this.lastRenderMs)) : 16;
+    this.lastRenderMs = now;
+    const wasFading = this.fadeT < 1;
+    if (wasFading) this.fadeT = Math.min(1, this.fadeT + dtMs / Math.max(1, this.fadeMs));
     const themeChanged = Math.abs(f.theme - this.lastTheme) > 1e-4;
-    const ctx = { gl, prog: this.sceneProgram(f.scene), wCss: this.wCss, hCss: this.hCss, pxPerCss: this.pxPerCss, theme: f.theme, time: f.time, clock: f.clock };
-    if (this.bgDirty || sceneChanged || themeChanged || f.scene.animated || f.scene.stale?.(ctx)) {
+    const ctx = { gl, prog: this.sceneProgram(f.scene), wCss: this.wCss, hCss: this.hCss, pxPerCss: this.pxPerCss, theme: f.theme, time: f.bgTime, clock: f.clock };
+    if (sceneChanged && this.lastScene && this.fadeMs > 0 && !this.bgDirty) this.startFade();
+    const frame = f.scene.animated ? Math.floor(f.bgTime * Math.max(1, f.scene.rate)) : -1;
+    const ticked = f.scene.animated && frame !== this.bgFrame;
+    if (this.bgDirty || sceneChanged || themeChanged || ticked || wasFading || this.fadeT < 1 || f.scene.stale?.(ctx)) {
       this.renderBackground(f);
       this.bgDirty = false;
       this.lastScene = f.scene;
       this.lastTheme = f.theme;
+      this.bgFrame = frame;
     }
 
     // Field pass.
@@ -240,6 +294,7 @@ export class Renderer {
     g.f1('uBgMaxLod', this.bgLevels - 1);
     g.v4('uMatA', this.matA);
     g.v4('uMatB', this.matB);
+    g.f2('uPanel', p.menuTint, p.menuFrost);
     g.i1('uTaps', this.taps.count);
     g.v4('uTapW', this.taps.weights);
     g.f2('uIorSpan', this.taps.span[0], this.taps.span[1]);
@@ -265,9 +320,11 @@ export class Renderer {
     this.glass.dispose();
     this.down.dispose();
     this.shadow.dispose();
+    this.copy.dispose();
     this.scenePrograms.forEach((p) => p.dispose());
     if (this.bgTex) gl.deleteTexture(this.bgTex);
     this.fieldTex.forEach((t) => gl.deleteTexture(t));
     if (this.shadowTex) gl.deleteTexture(this.shadowTex);
+    if (this.fadeTex) gl.deleteTexture(this.fadeTex);
   }
 }

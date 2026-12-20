@@ -40,6 +40,17 @@ Each entry: what was decided, then why.
 - **Small drops get a bevel capped at 0.72R and float lower.**
   Why: they keep a clear window instead of turning into all-rim marbles.
 
+- **Background switches cross-fade through a snapshot of the old scene (450 ms).**
+  Why: the glass refracts the new picture at once without a hard cut; reduced motion shortens it to 200 ms.
+- **Animated backgrounds render at their own rate (Rings 60 Hz, Aurora and Bokeh 30 Hz).**
+  Why: the glass pass stays the only full-rate cost, and slow scenes do not pay for 120 Hz.
+- **`tanh` is replaced by a clamped `tanhSafe` in every shader.**
+  Why: some drivers build tanh from exp, which overflows past 88 in fp32; a 132 px menu turned NaN.
+- **Turbid liquids get a scatter term, brightest in the thick middle and on the rim away from the light.**
+  Why: absorption alone cannot tint black, so honey over a dark background read as plain glass.
+- **Only drops focus caustics and cast ring shadows; UI glass casts an even veil.**
+  Why: a rectangle's distance field has a ridge along its medial axis, which showed as a cross.
+
 ## Scene and physics
 - **The first background, "Type", is a giant live clock with graduations and meniscus copy.**
   Why: big high-contrast shapes show lensing best, and the clock keeps the page alive.
@@ -61,6 +72,40 @@ Each entry: what was decided, then why.
   Why: it reads as a dividing cell and tears in about 0.8 s instead of stretching into a pill.
 - **The opening composition is a hero drop plus two companions on a diagonal.**
   Why: it shows at once that these are separate drops that can merge, while the type stays readable.
+
+## Backgrounds
+- **Six backgrounds: Type (live clock), Grid, Rings, Aurora, Bokeh, Photo or camera.**
+  Why: each tests a different property of the glass: straight lines, fine stripes, color, highlights, your own picture.
+- **Text in backgrounds is drawn once per layout into a Canvas2D coverage mask and colored in the shader.**
+  Why: crisp system fonts, instant theme changes, nothing heavy per frame.
+- **Every background has its own light and dark design, never an inverted copy.**
+  Why: the dark Aurora glows and the light one prints like a riso poster; inversion looks cheap.
+- **Background text is laid out around the toolbar zone and drops what does not fit.**
+  Why: phones in portrait and landscape have no room for the Type body copy.
+
+## Interface
+- **The toolbar, menus and hint are glass drawn by WebGL under transparent HTML.**
+  Why: HTML stays the truth for layout, focus and screen readers; the glass is the same material as the drops.
+- **Glass boxes follow each element's layout box on damped springs; CSS never transforms those elements.**
+  Why: transforms would feed back into the measured rect; the glass carries all the motion.
+- **A menu buds from its button as a bead; its content is clipped to the growing glass and fades in near full size.**
+  Why: it reads as liquid flowing out of the bar, and text never floats outside the glass, even on slow frames.
+- **Boxes are unioned before drops, and drops meet them at the drops' own reach.**
+  Why: the larger UI blend radius swallowed nearby drops into a menu.
+- **Menus get more tint and frost than the bar (a panel channel in the field).**
+  Why: they carry text, which must stay legible over any background.
+- **The bar and the open menu are obstacles in the physics.**
+  Why: drops bounce off the glass furniture instead of sliding under it.
+- **Materials are presets over a subset of parameters, morphed over 0.6 s.**
+  Why: switching looks like the liquid changing, and the debug panel can still override any key.
+- **Icons are inline Lucide SVG paths, generated once from lucide-static and credited in THIRD_PARTY_NOTICES.md.**
+  Why: rule 6, and no runtime dependency.
+- **Keys B, M, N, S, R, T, F, D and Esc; on touch, a long press on the theme button opens the debug panel.**
+  Why: every action works without a mouse, and phones have no D key.
+- **The first-run hint shows once; a localStorage flag keeps it away afterwards.**
+  Why: pulling an edge and double-tapping are not discoverable otherwise, and repeat visitors do not need it.
+- **Photo and camera live in the background menu; the video is muted, playsinline and mirrored for the front camera.**
+  Why: your own picture under glass is the most personal background, and mobile Safari needs those attributes.
 
 ## Platform
 - **Quality profiles are picked from pointer type, screen size and measured frame time (rule 7).**

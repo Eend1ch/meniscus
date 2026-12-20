@@ -14,6 +14,7 @@ layout(std140) uniform Scene {
   vec4 sNeckE[MAX_NECKS];     // t0, t1 (span ends along a->b), spare, spare
   vec4 sBoxA[MAX_BOXES];      // cx, cy, half width, half height
   vec4 sBoxB[MAX_BOXES];      // corner radius, k, height scale, material mix
+  vec4 sBoxC[MAX_BOXES];      // panel (menus get more frost and tint), spare x3
 };
 
 struct Hit {
@@ -23,6 +24,7 @@ struct Hit {
   float hs;   // height scale (materialize / lensing ramp)
   float mat;  // 0 = drop material, 1 = toolbar material
   float hue;  // per-drop hue offset (films)
+  float panel; // 1 inside menus and other text panels
 };
 
 void dropField(int i, vec2 p, out float d, out vec2 g) {
@@ -101,12 +103,28 @@ void boxField(int i, vec2 p, out float d, out vec2 g) {
 }
 
 Hit sceneField(vec2 p) {
-  Hit h = Hit(1e4, vec2(0.0, -1.0), 1.0, 0.0, 0.0, 0.0);
+  Hit h = Hit(1e4, vec2(0.0, -1.0), 1.0, 0.0, 0.0, 0.0, 0.0);
   int nd = int(sInfo.x);
   int nn = int(sInfo.y);
   int nb = int(sInfo.z);
   float k = sInfo.w;
   float w;
+  // Toolbar glass first: bar and menus blend with each other at their own k, while drops meet
+  // them at the drops' smaller reach, so a menu never swallows a drop.
+  for (int i = 0; i < MAX_BOXES; i++) {
+    if (i >= nb) break;
+    float d; vec2 g;
+    boxField(i, p, d, g);
+    vec4 B = sBoxB[i];
+    if (d > h.d + B.y) continue;
+    h.d = smin(h.d, d, B.y, w);
+    h.g = mix(h.g, g, w);
+    h.R = mix(h.R, min(sBoxA[i].z, sBoxA[i].w), w);
+    h.hs = mix(h.hs, B.z, w);
+    h.mat = mix(h.mat, B.w, w);
+    h.hue = mix(h.hue, 0.0, w);
+    h.panel = mix(h.panel, sBoxC[i].x, w);
+  }
   for (int i = 0; i < MAX_DROPS; i++) {
     if (i >= nd) break;
     vec4 D = sDrop[i];
@@ -120,6 +138,7 @@ Hit sceneField(vec2 p) {
     h.hs = mix(h.hs, D.w, w);
     h.mat = mix(h.mat, X.y, w);
     h.hue = mix(h.hue, X.x, w);
+    h.panel = mix(h.panel, 0.0, w);
   }
   for (int i = 0; i < MAX_NECKS; i++) {
     if (i >= nn) break;
@@ -136,19 +155,7 @@ Hit sceneField(vec2 p) {
     h.hs = mix(h.hs, mix(C.z, C.w, t), w);
     h.mat = mix(h.mat, 0.0, w);
     h.hue = mix(h.hue, mix(E.x, E.y, t), w);
-  }
-  for (int i = 0; i < MAX_BOXES; i++) {
-    if (i >= nb) break;
-    float d; vec2 g;
-    boxField(i, p, d, g);
-    vec4 B = sBoxB[i];
-    if (d > h.d + B.y) continue;
-    h.d = smin(h.d, d, B.y, w);
-    h.g = mix(h.g, g, w);
-    h.R = mix(h.R, min(sBoxA[i].z, sBoxA[i].w), w);
-    h.hs = mix(h.hs, B.z, w);
-    h.mat = mix(h.mat, B.w, w);
-    h.hue = mix(h.hue, 0.0, w);
+    h.panel = mix(h.panel, 0.0, w);
   }
   return h;
 }

@@ -40,6 +40,7 @@ export const SCHEMA = {
   liquidHue: p('Color', 'Liquid hue', 200, 0, 360, 1),
   liquidSat: p('Color', 'Liquid saturation', 0, 0, 1, 0.01),
   density: p('Color', 'Absorption', 0, 0, 3, 0.01, 'Beer-Lambert density: thicker parts get deeper color'),
+  scatter: p('Color', 'Scatter', 0, 0, 1, 0.01, 'Light scattered inside a turbid liquid; keeps honey amber over black'),
   tintAmount: p('Color', 'Tint', 0.012, 0, 1, 0.01, 'Mix toward the theme glass tint'),
   vibrancy: p('Color', 'Vibrancy', 0.08, -1, 1, 0.01, 'Saturation of content under glass'),
   brightness: p('Color', 'Brightness', 0.02, -0.5, 0.5, 0.01),
@@ -86,7 +87,9 @@ export const SCHEMA = {
   uiTint: p('Toolbar', 'Tint', 0.34, 0, 1, 0.01),
   uiThickness: p('Toolbar', 'Thickness', 16, 2, 60, 0.5, 'px'),
   uiRimWidth: p('Toolbar', 'Rim width', 14, 2, 40, 0.5, 'px'),
-  uiReach: p('Toolbar', 'Reach', 22, 0, 60, 0.5, 'px; how the bar reaches toward drops'),
+  uiReach: p('Toolbar', 'Reach', 22, 0, 60, 0.5, 'px; how the bar and its menus melt into each other'),
+  menuTint: p('Toolbar', 'Menu tint', 0.56, 0, 1, 0.01, 'Menus carry text, so they are more opaque than the bar'),
+  menuFrost: p('Toolbar', 'Menu frost', 4.2, 0, 6, 0.05),
 
   // --- Render
   taps: p('Render', 'Spectral taps', 8, 3, 12, 1, 'Wavelengths sampled for dispersion'),

@@ -60,6 +60,12 @@ float fbm(vec2 p) {
 
 // Quadratic polynomial smooth minimum. Returns the blended distance and, in w, the weight of b.
 // The exact gradient of the result is mix(grad a, grad b, w), so attributes blend with w as well.
+// tanh that cannot overflow: some drivers build it from exp(x), which is inf past x = 88 in fp32.
+float tanhSafe(float x) {
+  float e = exp(2.0 * clamp(x, -9.0, 9.0));
+  return (e - 1.0) / (e + 1.0);
+}
+
 float smin(float a, float b, float k, out float w) {
   if (k < 1e-3) {
     w = b < a ? 1.0 : 0.0;

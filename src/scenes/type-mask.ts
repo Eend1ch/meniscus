@@ -2,7 +2,7 @@
 // red = giant clock numerals, green = small text, blue = graduations and rules.
 
 export const FONT_STACK = `-apple-system, BlinkMacSystemFont, 'Segoe UI Variable Display', 'Segoe UI', Roboto, Inter, 'Helvetica Neue', Arial, sans-serif`;
-const TEXT_STACK = `-apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Roboto, Inter, 'Helvetica Neue', Arial, sans-serif`;
+export const TEXT_STACK = `-apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Roboto, Inter, 'Helvetica Neue', Arial, sans-serif`;
 
 export interface TypeLayout {
   clock: string;
@@ -51,7 +51,7 @@ export function drawTypeMask(canvas: HTMLCanvasElement, wCss: number, hCss: numb
   const targetW = wCss - margin * 2;
   let size = (probe * targetW) / unit;
   const lineH = size * 0.84;
-  const maxBlockH = hCss * (portrait ? 0.62 : 0.6);
+  const maxBlockH = hCss * (portrait ? 0.54 : 0.6);
   const blockH = lineH * (lines.length - 1) + size * 0.73;
   if (blockH > maxBlockH) size *= maxBlockH / blockH;
   ctx.font = `760 ${size}px ${FONT_STACK}`;
@@ -60,7 +60,7 @@ export function drawTypeMask(canvas: HTMLCanvasElement, wCss: number, hCss: numb
   const colw = (colonW * size) / probe * 0.9;
   const capH = size * 0.73;
   const totalH = capH + (lines.length - 1) * size * 0.84;
-  let baseY = hCss * (portrait ? 0.5 : 0.52) - totalH / 2 + capH;
+  let baseY = hCss * (portrait ? 0.42 : 0.52) - totalH / 2 + capH;
   for (const line of lines) {
     const widths = line.split('').map((ch) => (ch === ':' ? colw : cw));
     const total = widths.reduce((a, b) => a + b, 0);
@@ -91,7 +91,7 @@ export function drawTypeMask(canvas: HTMLCanvasElement, wCss: number, hCss: numb
   ctx.fillRect(gx, top, Math.max(px, 1), bottom - top);
 
   // A hairline reading line across the sheet, as on a measuring cylinder.
-  const ry = Math.round(hCss * (portrait ? 0.78 : 0.8));
+  const ry = Math.round(hCss * (portrait ? 0.7 : 0.8));
   ctx.fillRect(gx + 30, ry, wCss - gx - 30 - margin, Math.max(px, 1));
 
   // --- Small text (green).
@@ -100,17 +100,34 @@ export function drawTypeMask(canvas: HTMLCanvasElement, wCss: number, hCss: numb
   ctx.font = `600 ${small}px ${TEXT_STACK}`;
   setSpacing(ctx, '0px');
   const tx = gx + 64;
-  ctx.fillText('Read at the bottom of the meniscus', tx, ry - 10);
+  const capA = 'Read at the bottom of the meniscus';
+  const capB = 'Water at 20 °C: 72.8 mN/m';
+  ctx.fillText(capA, tx, ry - 10);
+  const wA = ctx.measureText(capA).width;
   ctx.font = `500 ${small}px ${TEXT_STACK}`;
+  const wB = ctx.measureText(capB).width;
   ctx.textAlign = 'right';
   ctx.fillText(layout.date, wCss - margin, margin + small);
-  ctx.fillText('Water at 20 °C: 72.8 mN/m', wCss - margin, ry - 10);
+  // Side by side when they fit, otherwise the second caption drops below the reading line.
+  const fits = tx + wA + 24 <= wCss - margin - wB;
+  ctx.fillText(capB, wCss - margin, fits ? ry - 10 : ry + small + 9);
   ctx.textAlign = 'left';
 
   const bodySize = Math.max(13, Math.min(16, wCss / 80));
   const lead = bodySize * 1.42;
-  let by = hCss - margin - lead * (BODY.length - 1) - 4;
+  // Keep the body clear of the toolbar, which sits centred at the bottom (about 340 px wide).
+  let bodyW = 0;
   BODY.forEach((line, i) => {
+    ctx.font = `${i === 0 ? 650 : 430} ${bodySize}px ${TEXT_STACK}`;
+    bodyW = Math.max(bodyW, ctx.measureText(line).width);
+  });
+  const barHalf = 190;
+  const underBar = tx + bodyW > wCss / 2 - barHalf && tx < wCss / 2 + barHalf;
+  const bodyBottom = underBar ? hCss - 112 : hCss - margin - 4;
+  let by = bodyBottom - lead * (BODY.length - 1);
+  // Short landscape screens have no room under the reading line: the body is left out.
+  const clear = by - bodySize >= ry + (fits ? 16 : small + 24);
+  if (clear) BODY.forEach((line, i) => {
     ctx.font = `${i === 0 ? 650 : 430} ${bodySize}px ${TEXT_STACK}`;
     ctx.fillText(line, tx, by);
     by += lead;

@@ -16,6 +16,7 @@ uniform float uBgMaxLod;
 
 uniform vec4 uMatA[8];       // drop material
 uniform vec4 uMatB[8];       // toolbar material
+uniform vec2 uPanel;         // menu tint, menu frost
 
 uniform int uTaps;
 uniform vec4 uTapW[MAX_TAPS];    // rgb weight, w = position between the extreme IORs
@@ -42,7 +43,7 @@ struct Mat {
   vec3 liquid; float tintAmt;
   float bright; float fresnel; float refl; float spill;
   float spec; float rough; float rimLight; float glow;
-  float metal; float film; float edgeDark;
+  float metal; float film; float edgeDark; float scatter;
 };
 
 Mat material(float m) {
@@ -54,7 +55,7 @@ Mat material(float m) {
   vec4 f = mix(uMatA[5], uMatB[5], m);
   vec4 g = mix(uMatA[6], uMatB[6], m);
   return Mat(a.x, a.y, a.z, a.w, b.x, b.y, b.z, b.w, c.x, c.y, c.z, c.w,
-             d.xyz, d.w, e.x, e.y, e.z, e.w, f.x, f.y, f.z, f.w, g.x, g.y, g.z);
+             d.xyz, d.w, e.x, e.y, e.z, e.w, f.x, f.y, f.z, f.w, g.x, g.y, g.z, g.w);
 }
 
 vec2 uvOf(vec2 q) {
@@ -106,9 +107,12 @@ vec3 surfaceLight(vec2 q, vec3 liquid, float density) {
   float soft = uShadowA.y;
   float outer = 1.0 - smoothstep(-0.25 * soft, soft, ds);
   float inner = smoothstep(-0.32 * Rs, 0.0, ds);
-  float ring = outer * mix(0.12, 1.0, inner * inner) * hs;
+  // Under a drop the shadow is a ring (light passes through the lens); under flat UI glass it is
+  // an even veil, so a rectangle never shows mitred corners in its shadow.
+  float ring = outer * mix(0.3, mix(0.12, 1.0, inner * inner), sh.w) * hs;
   float depthN = sat(-ds / Rs);
-  float core = pow(depthN, 7.0) * hs;
+  // Only curved drops focus light; flat UI slabs would show their medial axis as a cross.
+  float core = pow(depthN, 7.0) * hs * sh.w;
   float contact = uShadowA.w * exp(-abs(dc) / uShadowB.x) * smoothstep(-2.0, 0.5, dc);
   float shade = max(1.0 - uShadowA.x * ring - contact, 0.0);
   vec3 tint = mix(vec3(1.0), liquid, sat(density * 0.6));
@@ -153,7 +157,7 @@ float bevelOf(float R, Mat m) {
 
 // Height h and slope dh/dt at depth t inside the edge. Small drops are domes, big ones slabs.
 vec2 heightProfile(float t, float R, Mat m) {
-  float H = m.thick * m.cap * tanh(R / max(m.cap, 1.0));
+  float H = m.thick * m.cap * tanhSafe(R / max(m.cap, 1.0));
   float b = bevelOf(R, m);
   float u = sat(t / b);
   float om = 1.0 - u;
@@ -199,6 +203,10 @@ void main() {
   vec4 f1 = texture(uField1, uv);
   float d = f0.x;
   Mat m = material(sat(f1.y));
+  // Menus and the hint carry text: more frost and tint than the bar, for legibility anywhere.
+  float panel = sat(f1.w);
+  m.tintAmt = mix(m.tintAmt, uPanel.x, panel);
+  m.frost = mix(m.frost, uPanel.y, panel);
   vec3 liquid = m.liquid;
 
   vec3 outside = bg(p, 0.0) * surfaceLight(p, liquid, m.density);
@@ -240,6 +248,15 @@ void main() {
     // Absorption through the liquid (Beer-Lambert), vibrancy, theme tint, brightness.
     vec3 sigma = (1.0 - liquid) * m.density * 0.018;
     trans *= exp(-sigma * (h + 2.0));
+    // Turbid liquids glow with light scattered inside them: thickest in the middle and on the
+    // side away from the key light, where the light leaves after crossing the drop.
+    if (m.scatter > 0.001) {
+      float thickN = 1.0 - exp(-(h + 2.0) * (m.density + 0.3) * 0.022);
+      vec2 ld0 = normalize(uLight.xy + 1e-5);
+      float exitRim = rimF * sat(0.25 - 0.85 * dot(g, ld0));
+      vec3 lightIn = mix(vec3(0.92), uLightColor, 0.6) * mix(0.85, 0.5, uEnv.y);
+      trans += liquid * sqrt(liquid) * m.scatter * (0.75 * thickN + 0.9 * exitRim) * lightIn;
+    }
     trans = max(mix(vec3(luma(trans)), trans, 1.0 + m.vibrancy), 0.0);
     trans = mix(trans, uTintColor, m.tintAmt);
     trans *= 1.0 + m.bright;

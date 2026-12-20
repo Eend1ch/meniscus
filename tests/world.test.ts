@@ -184,3 +184,41 @@ describe('stability', () => {
     expect(snap(busy(5).w)).toBe(snap(busy(5).w));
   });
 });
+
+describe('toolbar obstacles', () => {
+  it('a drop thrown at a menu stops outside it and keeps its area', () => {
+    const w = makeWorld(7);
+    const menu = { x: 800, y: 700, hw: 130, hh: 160, r: 26, pad: 13 };
+    w.obstacles = [menu];
+    const d = w.addDrop(800, 300, 60);
+    const a0 = w.totalArea();
+    d.vy = 900;
+    run(w, 1.5);
+    const r = radiusOf(d.area);
+    const dy = menu.y - menu.hh - d.y;
+    expect(dy).toBeGreaterThanOrEqual(r + menu.pad * 0.5);
+    expectClose(w.totalArea(), a0, 1e-9);
+  });
+
+  it('a drop dropped inside an obstacle is pushed out of it', () => {
+    const w = makeWorld(8);
+    const o = { x: 800, y: 500, hw: 200, hh: 60, r: 30, pad: 10 };
+    w.obstacles = [o];
+    const d = w.addDrop(760, 520, 40);
+    run(w, 1);
+    const outX = Math.abs(d.x - o.x) - o.hw;
+    const outY = Math.abs(d.y - o.y) - o.hh;
+    expect(Math.max(outX, outY)).toBeGreaterThanOrEqual(radiusOf(d.area) - 1);
+  });
+
+  it('clear() empties the world', () => {
+    const w = makeWorld(9);
+    w.addDrop(400, 400, 50);
+    w.addDrop(470, 400, 50);
+    run(w, 0.3);
+    w.clear();
+    expect(w.drops.length).toBe(0);
+    expect(w.bonds.length).toBe(0);
+    expect(w.totalArea()).toBe(0);
+  });
+});

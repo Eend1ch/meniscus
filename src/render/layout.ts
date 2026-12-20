@@ -6,7 +6,7 @@ export const MAX_NECKS = 32;
 export const MAX_BOXES = 4;
 
 /** vec4 slots in the Scene uniform block. */
-export const SCENE_VEC4 = 1 + MAX_DROPS * 3 + MAX_NECKS * 5 + MAX_BOXES * 2;
+export const SCENE_VEC4 = 1 + MAX_DROPS * 3 + MAX_NECKS * 5 + MAX_BOXES * 3;
 
 const N = 1 + MAX_DROPS * 3;
 export const SCENE_OFFSETS = {
@@ -21,4 +21,5 @@ export const SCENE_OFFSETS = {
   neckE: N + MAX_NECKS * 4,
   boxA: N + MAX_NECKS * 5,
   boxB: N + MAX_NECKS * 5 + MAX_BOXES,
+  boxC: N + MAX_NECKS * 5 + MAX_BOXES * 2,
 };

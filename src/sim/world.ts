@@ -154,11 +154,22 @@ export interface Bounds {
   h: number;
 }
 
+/** A rounded rectangle drops cannot enter (toolbar, menus). Centre, half size, corner radius, padding. */
+export interface Obstacle {
+  x: number;
+  y: number;
+  hw: number;
+  hh: number;
+  r: number;
+  pad: number;
+}
+
 export class World {
   drops: Drop[] = [];
   bonds: Bond[] = [];
   stubs: Stub[] = [];
   bounds: Bounds = { w: 1, h: 1 };
+  obstacles: Obstacle[] = [];
   time = 0;
   reducedMotion = false;
   private nextId = 1;
@@ -182,6 +193,14 @@ export class World {
     };
     this.drops.push(d);
     return d;
+  }
+
+  /** Remove every drop, thread and stub (reset). */
+  clear() {
+    this.drops = [];
+    this.bonds = [];
+    this.stubs = [];
+    this.presses.clear();
   }
 
   /** Total liquid area: drops, threads and stubs. Conserved by every interaction. */
@@ -536,6 +555,33 @@ export class World {
     if (d.x > w - r) { if (d.vx > 0) { this.squash(d, 1, 0, d.vx, r); d.vx = -d.vx * e; } d.x = w - r; }
     if (d.y < r) { if (d.vy < 0) { this.squash(d, 0, 1, -d.vy, r); d.vy = -d.vy * e; } d.y = r; }
     if (d.y > h - r) { if (d.vy > 0) { this.squash(d, 0, 1, d.vy, r); d.vy = -d.vy * e; } d.y = h - r; }
+    for (const o of this.obstacles) {
+      // Signed distance from the drop centre to the rounded rectangle, and its normal.
+      const lx = d.x - o.x;
+      const ly = d.y - o.y;
+      const rr = Math.min(o.r, o.hw, o.hh);
+      const qx = Math.abs(lx) - o.hw + rr;
+      const qy = Math.abs(ly) - o.hh + rr;
+      const mx = Math.max(qx, 0);
+      const my = Math.max(qy, 0);
+      const outer = Math.hypot(mx, my);
+      const dist = outer + Math.min(Math.max(qx, qy), 0) - rr;
+      const need = r + o.pad;
+      if (dist >= need) continue;
+      let nx: number;
+      let ny: number;
+      if (qx > 0 && qy > 0) { nx = (Math.sign(lx) * mx) / outer; ny = (Math.sign(ly) * my) / outer; }
+      else if (qx > qy) { nx = Math.sign(lx) || 1; ny = 0; }
+      else { nx = 0; ny = Math.sign(ly) || -1; }
+      d.x += nx * (need - dist);
+      d.y += ny * (need - dist);
+      const vn = d.vx * nx + d.vy * ny;
+      if (vn < 0) {
+        this.squash(d, nx, ny, -vn, r);
+        d.vx -= (1 + e) * vn * nx;
+        d.vy -= (1 + e) * vn * ny;
+      }
+    }
   }
 
   /** Touching free drops coalesce when they meet gently and bounce when they meet hard. */

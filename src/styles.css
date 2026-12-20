@@ -14,6 +14,10 @@
   --glass: rgba(255, 255, 255, 0.55);
   --glass-edge: rgba(255, 255, 255, 0.7);
   --focus: #1f3df0;
+  --panel: rgba(250, 250, 252, 0.72);
+  --hair: rgba(0, 0, 0, 0.1);
+  --fill: rgba(0, 0, 0, 0.06);
+  --fill-2: rgba(0, 0, 0, 0.1);
   color-scheme: light;
 }
 
@@ -24,6 +28,10 @@
   --glass: rgba(28, 30, 34, 0.55);
   --glass-edge: rgba(255, 255, 255, 0.16);
   --focus: #8ea0ff;
+  --panel: rgba(22, 23, 26, 0.72);
+  --hair: rgba(255, 255, 255, 0.12);
+  --fill: rgba(255, 255, 255, 0.08);
+  --fill-2: rgba(255, 255, 255, 0.14);
   color-scheme: dark;
 }
 
@@ -35,6 +43,10 @@
     --glass: rgba(28, 30, 34, 0.55);
     --glass-edge: rgba(255, 255, 255, 0.16);
     --focus: #8ea0ff;
+    --panel: rgba(22, 23, 26, 0.72);
+    --hair: rgba(255, 255, 255, 0.12);
+    --fill: rgba(255, 255, 255, 0.08);
+    --fill-2: rgba(255, 255, 255, 0.14);
     color-scheme: dark;
   }
 }
@@ -91,3 +103,412 @@ body {
   font: 15px/1.4 var(--font-ui);
   padding: 24px;
 }
+
+/* ---------------------------------------------------------------- toolbar
+   The glass of the bar, menus and hint is drawn by WebGL under these transparent elements. */
+
+/* Centred without transforms: the glass follows each element's layout box, which ignores them. */
+.bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  width: max-content;
+  bottom: calc(18px + env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 56px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  border-radius: 28px;
+  pointer-events: auto;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.tool {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink);
+  opacity: 0.86;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.2s cubic-bezier(0.3, 1.4, 0.5, 1), opacity 0.15s ease, background-color 0.2s ease;
+}
+
+.tool:hover {
+  opacity: 1;
+}
+
+.tool:active {
+  transform: scale(0.9);
+}
+
+.tool[aria-expanded='true'] {
+  opacity: 1;
+  background: var(--fill);
+}
+
+.tool:focus-visible,
+.item:focus-visible,
+.chip:focus-visible,
+.debug button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.tool[hidden] {
+  display: none;
+}
+
+.sep {
+  width: 1px;
+  height: 22px;
+  margin: 0 5px;
+  flex: none;
+  background: var(--hair);
+}
+
+.icon {
+  display: block;
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------------------- menus */
+
+.menu {
+  position: fixed;
+  left: 0;
+  bottom: 96px;
+  width: 264px;
+  padding: 8px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  color: var(--ink);
+  font: 500 15px/1.2 var(--font-ui);
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  outline: none;
+  /* No transform: the glass underneath carries the motion, the content only fades. */
+  transition: visibility 0s linear 0.2s;
+}
+
+.menu.open {
+  pointer-events: auto;
+  visibility: visible;
+  opacity: 1;
+  /* Opacity and clip are driven per frame by the glass spring (toolbar.ts revealMenu). */
+  transition: visibility 0s;
+}
+
+.msep {
+  height: 1px;
+  margin: 5px 10px;
+  background: var(--hair);
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 6px 10px 6px 12px;
+  border: 0;
+  border-radius: 16px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.item:hover,
+.item:focus-visible {
+  background: var(--fill);
+}
+
+.item .label {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.item .note {
+  font-size: 12.5px;
+  font-weight: 450;
+  color: var(--ink-2);
+}
+
+.item > .icon:last-child {
+  opacity: 0;
+  color: var(--focus);
+}
+
+.item[aria-checked='true'] > .icon:last-child {
+  opacity: 1;
+}
+
+.swatch {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.28), 0 1px 3px rgba(0, 0, 0, 0.18);
+}
+
+.row {
+  display: flex;
+  gap: 6px;
+  padding: 6px 2px 2px;
+  margin-top: 4px;
+  border-top: 1px solid var(--hair);
+}
+
+.chip {
+  flex: 1;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--fill);
+  color: inherit;
+  font: 500 14px/1 var(--font-ui);
+  cursor: pointer;
+}
+
+.chip:hover {
+  background: var(--fill-2);
+}
+
+/* ---------------------------------------------------------------- first-run hint */
+
+.hint {
+  position: fixed;
+  top: calc(16px + env(safe-area-inset-top));
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  height: 40px;
+  padding: 0 20px;
+  box-sizing: border-box;
+  white-space: nowrap;
+  color: var(--ink);
+  font: 500 13.5px/40px var(--font-ui);
+  letter-spacing: 0.005em;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s ease;
+}
+
+.hint.on {
+  opacity: 0.9;
+  transition: opacity 0.4s ease 0.3s;
+}
+
+/* ---------------------------------------------------------------- debug panel (key D) */
+
+.debug {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  bottom: 12px;
+  width: 330px;
+  display: flex;
+  flex-direction: column;
+  border-radius: 20px;
+  background: var(--panel);
+  -webkit-backdrop-filter: blur(28px) saturate(1.5);
+  backdrop-filter: blur(28px) saturate(1.5);
+  box-shadow: 0 12px 48px rgba(0, 0, 0, 0.22), inset 0 0 0 0.5px var(--hair);
+  color: var(--ink);
+  font: 12px/1.3 var(--font-ui);
+  pointer-events: auto;
+  overflow: hidden;
+}
+
+.debug[hidden] {
+  display: none;
+}
+
+.debug header,
+.debug footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.debug header {
+  padding: 6px 6px 6px 14px;
+  border-bottom: 1px solid var(--hair);
+}
+
+.debug footer {
+  padding: 8px;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--hair);
+}
+
+.debug .title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.debug .stats {
+  flex: 1;
+  overflow: hidden;
+  color: var(--ink-2);
+  text-align: right;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.debug button {
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--fill);
+  color: inherit;
+  font: 500 12.5px/1 var(--font-ui);
+  cursor: pointer;
+}
+
+.debug button:hover {
+  background: var(--fill-2);
+}
+
+.debug .close {
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+}
+
+.debug .copy {
+  flex: 1 1 100%;
+  background: var(--focus);
+  color: #fff;
+}
+
+.debug .copy:hover {
+  background: var(--focus);
+  filter: brightness(1.1);
+}
+
+.debug .paste,
+.debug .defaults {
+  flex: 1;
+}
+
+.debug .scroll {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 0 10px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.debug details {
+  padding: 0 14px;
+}
+
+.debug summary {
+  padding: 10px 0 6px;
+  color: var(--ink-2);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.prow {
+  display: grid;
+  grid-template-columns: 1fr 110px 42px;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.pname {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.prow output {
+  color: var(--ink-2);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.prow input[type='range'] {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--focus);
+}
+
+@media (max-width: 560px) {
+  .debug {
+    top: auto;
+    left: 8px;
+    right: 8px;
+    bottom: calc(8px + env(safe-area-inset-bottom));
+    width: auto;
+    height: 62dvh;
+  }
+
+  .prow {
+    grid-template-columns: 1fr 120px 44px;
+    min-height: 40px;
+  }
+
+  .hint {
+    padding: 0 16px;
+    font-size: 13px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tool,
+  .menu,
+  .menu.open,
+  .hint,
+  .hint.on {
+    transition-duration: 0.01s;
+    transition-delay: 0s;
+  }
+
+  .tool:active {
+    transform: none;
+  }
+}
+.debug:focus { outline: none; }

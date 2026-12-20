@@ -1,11 +1,14 @@
-// App: owns parameters, simulation, renderer, input and the frame loop.
+// App: owns parameters, simulation, renderer, input, UI and the frame loop.
 
 import { createGL, readCaps, type Caps, type GL } from './gl/core';
+import { MaterialMorph, materialById, materialTarget, MATERIALS } from './materials';
 import { assignParams, defaultParams, PARAM_KEYS, type ParamKey, type Params } from './params';
 import { lightVector } from './render/optics';
 import { Renderer, SCENE_VEC4 } from './render/renderer';
-import { createScenes, type SceneDef } from './scenes/scenes';
+import { createScenes, type PhotoScene, type SceneDef } from './scenes/scenes';
 import { radiusOf, World } from './sim/world';
+import { DebugPanel } from './ui/debug-panel';
+import { Toolbar, type UiGlow } from './ui/toolbar';
 
 type ThemeMode = 'auto' | 'light' | 'dark';
 
@@ -33,6 +36,12 @@ export interface Debug {
   pointer(type: 'down' | 'move' | 'up', x: number, y: number, id?: number, t?: number): void;
   split(x: number, y: number): boolean;
   spawn(x: number, y: number, r?: number): boolean;
+  scene(id: string): void;
+  material(id: string, seconds?: number): void;
+  /** Advance UI springs and material morphs by `seconds` (frozen captures). */
+  ui(seconds: number): void;
+  openMenu(id: 'bg' | 'mat' | null): void;
+  debugPanel(on: boolean): void;
   stats(): Record<string, unknown>;
 }
 
@@ -41,6 +50,8 @@ declare global {
     __meniscus?: Debug;
   }
 }
+
+const HINT_KEY = 'meniscus.hint.v1';
 
 export class App {
   readonly canvas: HTMLCanvasElement;
@@ -51,6 +62,7 @@ export class App {
   readonly world: World;
   readonly scenes: SceneDef[];
   scene: SceneDef;
+  materialId = 'clear';
   private url: URLSearchParams;
   private sceneData = new Float32Array(SCENE_VEC4 * 4);
   private glowData = new Float32Array(16);
@@ -69,6 +81,13 @@ export class App {
   private reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   private darkQuery = matchMedia('(prefers-color-scheme: dark)');
   private lost = false;
+  private morph = new MaterialMorph();
+  private toolbar: Toolbar | null = null;
+  private debug: DebugPanel | null = null;
+  private bgClock = 0;
+  private hintTimer = -1;
+  private camera: MediaStream | null = null;
+  private fileInput: HTMLInputElement | null = null;
 
   constructor(canvas: HTMLCanvasElement, gl: GL, url: URLSearchParams) {
     this.canvas = canvas;
@@ -84,11 +103,17 @@ export class App {
     const tm = url.get('theme');
     if (tm === 'light' || tm === 'dark' || tm === 'auto') this.themeMode = tm;
     document.documentElement.dataset.theme = this.themeMode;
+    const mat = materialById(url.get('material') ?? '');
+    if (mat) {
+      this.materialId = mat.id;
+      Object.assign(this.params, materialTarget(mat));
+    }
     const overrides: Record<string, unknown> = {};
     for (const k of PARAM_KEYS) if (url.has(k)) overrides[k] = Number(url.get(k));
     assignParams(this.params, overrides);
     this.themeValue = this.resolvedTheme();
     this.world.reducedMotion = this.reducedMotion.matches;
+    this.renderer.fadeMs = this.reducedMotion.matches ? 200 : 450;
   }
 
   private resolvedTheme(): number {
@@ -100,18 +125,238 @@ export class App {
   setTheme(mode: ThemeMode) {
     this.themeMode = mode;
     document.documentElement.dataset.theme = mode;
+    const dark = this.resolvedTheme() > 0.5;
+    document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((m) => {
+      if (mode !== 'auto') m.content = dark ? '#000000' : '#f2f4f3';
+    });
   }
 
   async init() {
     await document.fonts.load(`760 100px Inter`).catch(() => undefined);
     this.renderer.warm(this.scenes);
+    this.buildUi();
     this.resize();
     this.seedDrops();
+    this.toolbar?.update(0);
+    this.world.obstacles = this.toolbar?.obstacles() ?? [];
     const t = Number(this.url.get('t') ?? 0);
     if (t > 0) this.world.advance(0), this.stepFor(t);
     this.bindEvents();
     this.exposeDebug();
   }
+
+  // ------------------------------------------------------------ UI
+
+  private buildUi() {
+    const root = document.getElementById('ui')!;
+    if (this.url.get('ui') === '0') return;
+    const sceneItems = this.scenes.map((s) => ({ id: s.id, label: s.label, icon: s.icon }));
+    const matItems = MATERIALS.map((m) => ({ id: m.id, label: m.label, note: m.note, swatch: m.swatch }));
+    this.toolbar = new Toolbar(root, {
+      scene: (id) => this.setScene(id),
+      material: (id) => this.setMaterial(id),
+      add: () => this.addDrop(),
+      shake: () => this.shake(),
+      reset: () => this.reset(),
+      theme: () => this.toggleTheme(),
+      fullscreen: () => this.toggleFullscreen(),
+      choosePhoto: () => this.choosePhoto(),
+      camera: () => void this.startCamera(),
+      debug: () => this.debug?.toggle(),
+    }, sceneItems, matItems);
+    this.toolbar.reducedMotion = this.reducedMotion.matches;
+    this.toolbar.setCurrent('bg', this.scene.id);
+    this.toolbar.setCurrent('mat', this.materialId);
+
+    this.debug = new DebugPanel(root, this.params, {
+      change: (k, v) => this.setParam(k, v, true),
+      context: () => ({ background: this.scene.id, material: this.materialId }),
+      stats: () => `${(1000 / this.fpsAcc.ms).toFixed(0)} fps · ${this.world.drops.length} drops · ${this.renderer.canvasW}×${this.renderer.canvasH}`,
+      bulk: () => {
+        this.morph.cancel();
+        this.resize();
+        this.renderer.invalidateBackground();
+      },
+    });
+    if (this.url.get('debug') === '1') this.debug.toggle(true);
+
+    const forceHint = this.url.get('hint');
+    let seen = false;
+    try { seen = localStorage.getItem(HINT_KEY) === '1'; } catch { /* storage may be blocked */ }
+    if (forceHint === '1' || (forceHint !== '0' && !this.frozen && !seen)) {
+      const touch = matchMedia('(pointer: coarse)').matches;
+      this.toolbar.showHint(touch ? 'Drag a drop · Pull its edge · Double-tap to split' : 'Drag a drop · Pull its edge · Double-click to split');
+      if (forceHint !== '1') this.hintTimer = window.setTimeout(() => this.dismissHint(), 14000);
+    }
+  }
+
+  private dismissHint() {
+    if (!this.toolbar) return;
+    window.clearTimeout(this.hintTimer);
+    this.toolbar.hideHint();
+    try { localStorage.setItem(HINT_KEY, '1'); } catch { /* ignore */ }
+  }
+
+  setScene(id: string) {
+    const s = this.scenes.find((q) => q.id === id);
+    if (!s) return;
+    if (s.id === 'photo' && !(s as PhotoScene).hasContent()) this.choosePhoto();
+    if (s === this.scene) return;
+    if (this.scene.id === 'photo') this.stopCamera();
+    this.scene = s;
+    this.toolbar?.setCurrent('bg', id);
+  }
+
+  cycleScene(dir: number) {
+    const n = this.scenes.length;
+    let j = (this.scenes.indexOf(this.scene) + dir + n) % n;
+    // Skip an empty photo slot when cycling with the keyboard.
+    if (this.scenes[j].id === 'photo' && !(this.scenes[j] as PhotoScene).hasContent()) j = (j + dir + n) % n;
+    this.setScene(this.scenes[j].id);
+  }
+
+  setMaterial(id: string, seconds?: number) {
+    const m = materialById(id);
+    if (!m) return;
+    this.materialId = id;
+    const dur = seconds ?? (this.reducedMotion.matches ? 0.2 : 0.6);
+    this.morph.start(this.params, materialTarget(m), dur);
+    this.toolbar?.setCurrent('mat', id);
+  }
+
+  cycleMaterial(dir: number) {
+    const i = MATERIALS.findIndex((m) => m.id === this.materialId);
+    this.setMaterial(MATERIALS[(i + dir + MATERIALS.length) % MATERIALS.length].id);
+  }
+
+  setParam(k: ParamKey, v: number, fromPanel = false) {
+    this.params[k] = v;
+    if (fromPanel) this.morph.exclude(k);
+    if (k === 'renderScale' || k === 'fieldScale' || k === 'dprCap' || k === 'shadowRes') this.resize();
+    if (k === 'grain') this.renderer.invalidateBackground();
+  }
+
+  /** A new drop where there is the most room. */
+  addDrop() {
+    const { w, h } = this.world.bounds;
+    const r = this.spawnRadius();
+    const rnd = this.world.random;
+    let best = { x: w / 2, y: h * 0.35, room: -Infinity };
+    for (let i = 0; i < 24; i++) {
+      const x = r + rnd() * (w - 2 * r);
+      const y = r + rnd() * (h * 0.78 - 2 * r);
+      let room = Math.min(x, y, w - x, h - y);
+      for (const d of this.world.drops) room = Math.min(room, Math.hypot(d.x - x, d.y - y) - radiusOf(d.area));
+      for (const o of this.world.obstacles) room = Math.min(room, Math.hypot(Math.max(Math.abs(x - o.x) - o.hw, 0), Math.max(Math.abs(y - o.y) - o.hh, 0)));
+      if (room > best.room) best = { x, y, room };
+    }
+    this.world.spawn(best.x, best.y, Math.min(r, Math.max(28, best.room - 8)));
+  }
+
+  /** Tilt the desk: every free drop gets a kick and a wobble. */
+  shake() {
+    const k = this.reducedMotion.matches ? 0.3 : 1;
+    const rnd = this.world.random;
+    for (const d of this.world.drops) {
+      if (d.grab) continue;
+      const a = rnd() * Math.PI * 2;
+      const s = (380 + rnd() * 520) * k * Math.min(1.4, Math.sqrt(60 / Math.max(radiusOf(d.area), 20)));
+      d.vx += Math.cos(a) * s;
+      d.vy += Math.sin(a) * s;
+      d.v2x += (rnd() - 0.5) * 6 * k;
+      d.v2y += (rnd() - 0.5) * 6 * k;
+    }
+  }
+
+  reset() {
+    for (const id of [...this.tracks.keys()]) this.pointerUp(id);
+    this.world.clear();
+    this.seedDrops();
+    this.setMaterial(this.materialId, 0);
+  }
+
+  toggleTheme() {
+    this.setTheme(this.resolvedTheme() > 0.5 ? 'light' : 'dark');
+  }
+
+  toggleFullscreen() {
+    if (!document.fullscreenEnabled) return;
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void document.documentElement.requestFullscreen().catch(() => undefined);
+  }
+
+  choosePhoto() {
+    if (!this.fileInput) {
+      const f = document.createElement('input');
+      f.type = 'file';
+      f.accept = 'image/*';
+      f.hidden = true;
+      f.addEventListener('change', () => {
+        const file = f.files?.[0];
+        if (file) void this.loadPhoto(file);
+        f.value = '';
+      });
+      document.body.append(f);
+      this.fileInput = f;
+    }
+    this.fileInput.click();
+  }
+
+  async loadPhoto(file: Blob) {
+    if (!file.type.startsWith('image/')) return;
+    try {
+      const max = Math.min(this.caps.maxTextureSize, 4096);
+      let bmp = await createImageBitmap(file, { imageOrientation: 'from-image' } as ImageBitmapOptions);
+      if (bmp.width > max || bmp.height > max) {
+        const s = max / Math.max(bmp.width, bmp.height);
+        const w = Math.round(bmp.width * s);
+        const h = Math.round(bmp.height * s);
+        bmp.close();
+        bmp = await createImageBitmap(file, { imageOrientation: 'from-image', resizeWidth: w, resizeHeight: h, resizeQuality: 'high' } as ImageBitmapOptions);
+      }
+      this.stopCamera();
+      const photo = this.scenes.find((s) => s.id === 'photo') as PhotoScene;
+      photo.setImage(bmp, bmp.width, bmp.height);
+      this.renderer.invalidateBackground();
+      this.setScene('photo');
+    } catch (err) {
+      console.warn('Could not read the image', err);
+    }
+  }
+
+  async startCamera() {
+    const photo = this.scenes.find((s) => s.id === 'photo') as PhotoScene;
+    try {
+      this.stopCamera();
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+      const v = document.createElement('video');
+      v.muted = true;
+      v.playsInline = true;
+      v.autoplay = true;
+      v.setAttribute('muted', '');
+      v.setAttribute('playsinline', '');
+      v.srcObject = stream;
+      await v.play();
+      this.camera = stream;
+      const facing = stream.getVideoTracks()[0]?.getSettings().facingMode;
+      photo.setVideo(v, facing !== 'environment');
+      this.setScene('photo');
+    } catch (err) {
+      console.warn('Camera unavailable', err);
+      this.toolbar?.showHint('The camera is not available here');
+      this.hintTimer = window.setTimeout(() => this.toolbar?.hideHint(), 3000);
+    }
+  }
+
+  private stopCamera() {
+    if (!this.camera) return;
+    this.camera.getTracks().forEach((t) => t.stop());
+    this.camera = null;
+    (this.scenes.find((s) => s.id === 'photo') as PhotoScene).setVideo(null, false);
+    this.renderer.invalidateBackground();
+  }
+
+  // ------------------------------------------------------------ world
 
   private seedDrops() {
     const { w, h } = this.world.bounds;
@@ -126,9 +371,9 @@ export class App {
       // Curated opening: a hero drop and two companions on a diagonal, far enough apart not to attract.
       const portrait = h > w * 1.1;
       const hx = portrait ? w * 0.5 : w * 0.56;
-      const hy = portrait ? h * 0.47 : h * 0.5;
+      const hy = portrait ? h * 0.45 : h * 0.47;
       const comp: [number, number, number][] = portrait
-        ? [[-0.9, 1.95, 0.42], [0.85, -1.85, 0.22]]
+        ? [[-0.9, 1.85, 0.42], [0.85, -1.85, 0.22]]
         : [[-1.75, 0.95, 0.42], [1.6, -1.05, 0.22]];
       this.world.addDrop(hx, hy, base);
       for (const [dx, dy, s] of comp) {
@@ -158,6 +403,7 @@ export class App {
     const dpr = Math.min(window.devicePixelRatio || 1, this.params.dprCap) * this.params.renderScale;
     this.renderer.resize(wCss, hCss, dpr, this.params.fieldScale, this.params.shadowRes);
     this.world.bounds = { w: wCss, h: hCss };
+    this.toolbar?.layout();
   }
 
   stop() {
@@ -180,8 +426,16 @@ export class App {
     if (this.lost) return;
     const dt = this.last ? Math.min(0.1, (now - this.last) / 1000) : 1 / 60;
     this.last = now;
+    const uiDt = live ? dt : 1;
+    if (live) this.morph.step(this.params, dt);
+    if (this.toolbar) {
+      this.toolbar.reach = this.params.uiReach;
+      if (live) this.toolbar.update(dt);
+      this.world.obstacles = this.toolbar.obstacles();
+    }
     if (live) {
       this.world.advance(dt);
+      if (!this.reducedMotion.matches) this.bgClock += dt;
       this.fpsAcc.n++;
       this.fpsAcc.t += dt;
       if (this.fpsAcc.t > 0.5) {
@@ -189,19 +443,24 @@ export class App {
         this.fpsAcc.n = 0;
         this.fpsAcc.t = 0;
       }
+    } else {
+      this.bgClock = this.world.time;
     }
-    this.updateTheme(live ? dt : 1);
-    this.updateGlows(live ? dt : 1);
-    this.updateLight(live ? dt : 1);
+    this.debug?.update(uiDt);
+    this.updateTheme(uiDt);
+    this.updateGlows(uiDt);
+    this.updateLight(uiDt);
     this.draw(this.world.time);
   }
 
   private draw(time: number) {
     this.world.pack(this.sceneData, this.params.reach);
-    const n = this.packGlows();
+    this.toolbar?.pack(this.sceneData, this.params.uiReach);
+    const n = this.packGlows(this.toolbar?.glows() ?? []);
     const L = lightVector(this.params.lightAz + this.lightOffset.az, this.params.lightEl + this.lightOffset.el);
     this.renderer.render({
       time,
+      bgTime: this.bgClock,
       theme: this.themeValue,
       params: this.params,
       scene: this.scene,
@@ -240,11 +499,12 @@ export class App {
     this.glows = this.glows.filter((g) => g.active || g.level > 0.01);
   }
 
-  private packGlows(): number {
-    const n = Math.min(4, this.glows.length);
-    for (let i = 0; i < n; i++) {
-      const g = this.glows[i];
-      this.glowData.set([g.x, g.y, g.radius, g.level], i * 4);
+  private packGlows(ui: UiGlow[]): number {
+    let n = 0;
+    for (const g of [...this.glows, ...ui]) {
+      if (n >= 4) break;
+      this.glowData.set([g.x, g.y, g.radius, g.level], n * 4);
+      n++;
     }
     return n;
   }
@@ -264,6 +524,7 @@ export class App {
   }
 
   private pointerDown(id: number, x: number, y: number, touch: boolean, now = performance.now()) {
+    this.toolbar?.close();
     const slop = touch ? 18 : 6;
     const last = this.lastTap;
     const dbl = now - last.t < 320 && Math.hypot(x - last.x, y - last.y) < (touch ? 28 : 14);
@@ -277,6 +538,7 @@ export class App {
     }
     const d = this.world.press(id, x, y, slop);
     if (!d) return false;
+    this.dismissHint();
     this.tracks.set(id, { samples: [{ t: now, x, y }] });
     this.glows.push({ pointerId: id, x, y, level: 0, active: true, radius: Math.min(radiusOf(d.area) + 30, 150) });
     this.canvas.classList.add('grabbing');
@@ -310,6 +572,30 @@ export class App {
     if (this.tracks.size === 0) this.canvas.classList.remove('grabbing');
   }
 
+  private onKey(e: KeyboardEvent) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const t = e.target as HTMLElement | null;
+    const typing = !!t && ((t.tagName === 'INPUT' && (t as HTMLInputElement).type !== 'range') || t.tagName === 'TEXTAREA' || t.isContentEditable);
+    if (typing) return;
+    const dir = e.shiftKey ? -1 : 1;
+    switch (e.key.toLowerCase()) {
+      case 'b': this.cycleScene(dir); break;
+      case 'm': this.cycleMaterial(dir); break;
+      case 'n': this.addDrop(); break;
+      case 's': this.shake(); break;
+      case 'r': this.reset(); break;
+      case 't': this.toggleTheme(); break;
+      case 'f': this.toggleFullscreen(); break;
+      case 'd': this.debug?.toggle(); break;
+      case 'escape':
+        if (this.toolbar?.isOpen) this.toolbar.close(true);
+        else if (this.debug?.open) this.debug.toggle(false);
+        return;
+      default: return;
+    }
+    e.preventDefault();
+  }
+
   private bindEvents() {
     const c = this.canvas;
     c.addEventListener('pointerdown', (e) => {
@@ -338,11 +624,29 @@ export class App {
     c.addEventListener('lostpointercapture', up);
     c.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') this.hover.has = false; });
     c.addEventListener('contextmenu', (e) => e.preventDefault());
+    window.addEventListener('keydown', (e) => this.onKey(e));
+
+    // Drop an image anywhere to use it as the background.
+    window.addEventListener('dragover', (e) => {
+      if (e.dataTransfer?.types.includes('Files')) e.preventDefault();
+    });
+    window.addEventListener('drop', (e) => {
+      const f = e.dataTransfer?.files?.[0];
+      if (!f) return;
+      e.preventDefault();
+      void this.loadPhoto(f);
+    });
+    document.addEventListener('fullscreenchange', () => this.toolbar?.setFullscreen(!!document.fullscreenElement));
 
     const onResize = () => this.resize();
     window.addEventListener('resize', onResize);
     window.visualViewport?.addEventListener('resize', onResize);
-    this.reducedMotion.addEventListener('change', () => { this.world.reducedMotion = this.reducedMotion.matches; });
+    this.reducedMotion.addEventListener('change', () => {
+      const rm = this.reducedMotion.matches;
+      this.world.reducedMotion = rm;
+      if (this.toolbar) this.toolbar.reducedMotion = rm;
+      this.renderer.fadeMs = rm ? 200 : 450;
+    });
 
     c.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
@@ -353,9 +657,10 @@ export class App {
       if (!gl) return;
       this.gl = gl;
       this.caps = readCaps(gl);
+      this.scenes.forEach((s) => s.dispose?.(gl));
       this.renderer = new Renderer(gl, this.caps);
       this.renderer.warm(this.scenes);
-      this.scenes.forEach((s) => s.dispose?.(gl));
+      this.renderer.fadeMs = this.reducedMotion.matches ? 200 : 450;
       this.lost = false;
       this.resize();
     });
@@ -368,9 +673,7 @@ export class App {
       params: this.params,
       world: this.world,
       setParam(k, v) {
-        app.params[k] = v;
-        if (k === 'renderScale' || k === 'fieldScale' || k === 'dprCap' || k === 'shadowRes') app.resize();
-        if (k === 'grain') app.renderer.invalidateBackground();
+        app.setParam(k, v);
       },
       step(seconds) {
         app.stepFor(seconds);
@@ -391,6 +694,27 @@ export class App {
       spawn(x, y, r) {
         return !!app.world.spawn(x, y, r ?? app.spawnRadius());
       },
+      scene(id) {
+        app.setScene(id);
+      },
+      material(id, seconds = 0) {
+        app.setMaterial(id, seconds);
+      },
+      ui(seconds) {
+        const n = Math.max(1, Math.round(seconds * 60));
+        for (let i = 0; i < n; i++) {
+          app.toolbar?.update(1 / 60);
+          app.morph.step(app.params, 1 / 60);
+        }
+        if (app.toolbar) app.world.obstacles = app.toolbar.obstacles();
+      },
+      openMenu(id) {
+        if (id) app.toolbar?.open(id);
+        else app.toolbar?.close();
+      },
+      debugPanel(on) {
+        app.debug?.toggle(on);
+      },
       stats() {
         return {
           frameMs: app.fpsAcc.ms,
@@ -401,6 +725,8 @@ export class App {
           bonds: app.world.bonds.length,
           stubs: app.world.stubs.length,
           area: app.world.totalArea(),
+          scene: app.scene.id,
+          material: app.materialId,
         };
       },
     };

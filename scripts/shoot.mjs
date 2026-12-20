@@ -1,5 +1,6 @@
 // Headless captures of the running app (Chromium + SwiftShader WebGL2).
-// Usage: node scripts/shoot.mjs <name>=<query> [...]   e.g. light="bg=type&theme=light&t=1"
+// Usage: node scripts/shoot.mjs <name>=<query>[|<js>] [...]   e.g. light="bg=type&theme=light&t=1"
+// The optional <js> runs in the page after start (window.M is the debug API), then the frame is redrawn.
 // Options via env: W, H, DPR, BASE (default http://127.0.0.1:5173/), OUT (default captures/)
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
@@ -15,7 +16,9 @@ mkdirSync(OUT, { recursive: true });
 
 const shots = process.argv.slice(2).map((a) => {
   const i = a.indexOf('=');
-  return { name: a.slice(0, i), query: a.slice(i + 1) };
+  const rest = a.slice(i + 1);
+  const j = rest.indexOf('|');
+  return { name: a.slice(0, i), query: j < 0 ? rest : rest.slice(0, j), js: j < 0 ? '' : rest.slice(j + 1) };
 });
 
 const browser = await chromium.launch({
@@ -31,7 +34,15 @@ for (const s of shots) {
   const t0 = Date.now();
   await page.goto(BASE + '?' + s.query, { waitUntil: 'load' });
   await page.waitForFunction(() => window.__meniscus?.ready === true, null, { timeout: 60000 }).catch(() => errors.push('not ready: ' + s.name));
-  await page.waitForTimeout(250);
+  if (s.js) {
+    await page.evaluate(async (code) => {
+      const M = window.__meniscus;
+      window.M = M;
+      await new Function('M', `return (async () => { ${code} })()`)(M);
+      M.render();
+    }, s.js).catch((e) => errors.push('[js] ' + e.message));
+  }
+  await page.waitForTimeout(Number(process.env.WAIT ?? 250));
   const file = `${OUT}/${s.name}.jpg`;
   await page.screenshot({ path: file, type: 'jpeg', quality: 84 });
   const stats = await page.evaluate(() => window.__meniscus?.stats?.());
