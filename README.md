@@ -129,6 +129,9 @@ Links only; no code was copied.
 - [Inigo Quilez: smooth minimum](https://iquilezles.org/articles/smin/)
 - [Jimenez 2014: Next-generation post-processing in Call of Duty: Advanced Warfare](https://www.iryoku.com/next-generation-post-processing-in-call-of-duty-advanced-warfare/)
 - [Wyman, Sloan, Shirley 2013: Simple analytic approximations to the CIE XYZ color matching functions](https://jcgt.org/published/0002/02/01/)
+- [Sigg, Hadwiger 2005: Fast third-order texture filtering (GPU Gems 2, ch. 20)](https://developer.nvidia.com/gpugems/gpugems2/part-iii-high-quality-rendering/chapter-20-fast-third-order-texture-filtering)
+- [Walter et al. 2007: Microfacet models for refraction through rough surfaces (GGX)](https://www.cs.cornell.edu/~srm/publications/EGSR07-btdf.html)
+- [Schlick 1994: An inexpensive BRDF model for physically-based rendering](https://doi.org/10.1111/1467-8659.1330233)
 - [Inter](https://rsms.me/inter/) by Rasmus Andersson, SIL OFL 1.1 (bundled, see `src/assets/fonts/LICENSE-Inter.txt`)
 - [Lucide](https://lucide.dev/) icons, ISC license (inlined as SVG paths, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md))
 
