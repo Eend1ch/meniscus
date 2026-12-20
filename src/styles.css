@@ -1,0 +1,93 @@
+@font-face {
+  font-family: 'Inter';
+  src: url('./assets/fonts/inter-latin-opsz.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --font-ui: -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', Roboto, Inter, 'Helvetica Neue', Arial, sans-serif;
+  --page: #f2f4f3;
+  --ink: #000;
+  --ink-2: rgba(0, 0, 0, 0.62);
+  --glass: rgba(255, 255, 255, 0.55);
+  --glass-edge: rgba(255, 255, 255, 0.7);
+  --focus: #1f3df0;
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --page: #000;
+  --ink: #fff;
+  --ink-2: rgba(255, 255, 255, 0.64);
+  --glass: rgba(28, 30, 34, 0.55);
+  --glass-edge: rgba(255, 255, 255, 0.16);
+  --focus: #8ea0ff;
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme='auto'] {
+    --page: #000;
+    --ink: #fff;
+    --ink-2: rgba(255, 255, 255, 0.64);
+    --glass: rgba(28, 30, 34, 0.55);
+    --glass-edge: rgba(255, 255, 255, 0.16);
+    --focus: #8ea0ff;
+    color-scheme: dark;
+  }
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--page);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  position: fixed;
+  inset: 0;
+  overscroll-behavior: none;
+}
+
+#scene {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  display: block;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  outline: none;
+}
+
+#scene.grabbing {
+  cursor: grabbing;
+}
+
+#scene.can-grab {
+  cursor: grab;
+}
+
+#ui {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+.noscript {
+  font: 15px/1.4 var(--font-ui);
+  padding: 24px;
+}

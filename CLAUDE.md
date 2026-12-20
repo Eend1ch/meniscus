@@ -17,6 +17,7 @@ A one-page liquid sandbox: fullscreen WebGL2 canvas with glass drops (in the spi
 4. Respect prefers-reduced-motion. Without WebGL2 show a clear message and a fallback of draggable CSS circles with backdrop-filter.
 5. Do not push and do not create a remote repository until the final verification passes; then follow "Publish" below. Never touch credentials: if gh is not authenticated, stop and tell the owner. Local git and per-stage commits are fine. The repo needs README, LICENSE (MIT) and .gitignore.
 6. Icons: inline SVG only (Lucide). No SF Symbols or Apple fonts; system font stack with Inter as fallback.
+7. Each platform gets its own maximum: desktop renders at the highest quality the hardware allows; phones at the highest quality they can hold smoothly. Separate quality profiles are chosen automatically at startup by pointer type, screen size and measured frame time (never by a hybrid-laptop touchscreen alone). Desktop is the priority target and is tuned first; phones are tuned in M4 and must never lower the desktop look. Mobile must work and degrade gracefully: pointer events with touch-action: none on the canvas, dvh viewport handling, muted playsinline video, WebGL context-loss handling, the -webkit- prefix for backdrop-filter, thumb-sized controls (44px minimum). The final report lists exactly what must be checked by hand on a real phone.
 
 ## Stages
 M1 one drop over a beautiful background → screenshots, wait for feedback.

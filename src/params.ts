@@ -1,0 +1,123 @@
+// Every tunable number lives here. The debug panel (key D) is generated from this schema,
+// materials and quality profiles override subsets, and "copy as JSON" serializes it.
+
+export type Group = 'Glass' | 'Color' | 'Light' | 'Shadow' | 'Liquid' | 'Toolbar' | 'Render';
+
+export interface ParamDef {
+  group: Group;
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+  value: number;
+  hint?: string;
+}
+
+const p = (group: Group, label: string, value: number, min: number, max: number, step: number, hint?: string): ParamDef => ({
+  group, label, value, min, max, step, hint,
+});
+
+export const SCHEMA = {
+  // --- Glass: geometry and optics of the drops
+  ior: p('Glass', 'Index of refraction', 1.47, 1.0, 2.4, 0.01, 'Water 1.33, glass 1.5, diamond 2.4'),
+  dispersion: p('Glass', 'Dispersion', 0.45, 0, 1, 0.01, 'Spread of IOR across wavelengths'),
+  thickness: p('Glass', 'Thickness', 0.46, 0, 1.6, 0.01, 'Height as a fraction of the capillary length'),
+  capillary: p('Glass', 'Capillary length', 110, 10, 400, 1, 'px; bigger drops flatten into slabs beyond this'),
+  profile: p('Glass', 'Dome', 0.22, 0, 1, 0.01, '0 = slab with a rim, 1 = full dome'),
+  rimWidth: p('Glass', 'Rim width', 18, 2, 90, 1, 'px of bevel for the slab profile'),
+  rimCurve: p('Glass', 'Rim curvature', 2.4, 1.2, 6, 0.05, 'Superellipse exponent of the bevel'),
+  floatHeight: p('Glass', 'Float height', 14, 0, 90, 1, 'px gap between glass and background'),
+  frost: p('Glass', 'Frost', 0, 0, 6, 0.05, 'Blur level seen through the glass'),
+  edgeClarity: p('Glass', 'Edge clarity', 0.6, 0, 1, 0.01, 'How much sharper the rim stays when frosted'),
+  fresnel: p('Glass', 'Fresnel', 1, 0, 2, 0.01),
+  reflection: p('Glass', 'Reflection', 0.9, 0, 2, 0.01, 'Studio environment seen in the surface'),
+  spill: p('Glass', 'Content spill', 0.4, 0, 1, 0.01, 'Colors of nearby content caught in the rim'),
+  metal: p('Glass', 'Metal', 0, 0, 1, 0.01, 'Mirror-like liquid metal'),
+  film: p('Glass', 'Thin film', 0, 0, 1, 0.01, 'Soap-bubble interference colors'),
+  edgeDark: p('Glass', 'Edge darkening', 0.14, 0, 1, 0.01, 'Internal reflection darkens the steep rim'),
+
+  // --- Color
+  liquidHue: p('Color', 'Liquid hue', 200, 0, 360, 1),
+  liquidSat: p('Color', 'Liquid saturation', 0, 0, 1, 0.01),
+  density: p('Color', 'Absorption', 0, 0, 3, 0.01, 'Beer-Lambert density: thicker parts get deeper color'),
+  tintAmount: p('Color', 'Tint', 0.012, 0, 1, 0.01, 'Mix toward the theme glass tint'),
+  vibrancy: p('Color', 'Vibrancy', 0.08, -1, 1, 0.01, 'Saturation of content under glass'),
+  brightness: p('Color', 'Brightness', 0.02, -0.5, 0.5, 0.01),
+
+  // --- Light
+  lightAz: p('Light', 'Light direction', 122, 0, 360, 1, 'Degrees; 90 is the top of the screen'),
+  lightEl: p('Light', 'Light elevation', 52, 5, 89, 1),
+  specular: p('Light', 'Specular', 1.3, 0, 4, 0.01),
+  roughness: p('Light', 'Roughness', 0.06, 0.02, 0.6, 0.005),
+  rimLight: p('Light', 'Rim light', 0.75, 0, 2, 0.01),
+  envIntensity: p('Light', 'Environment', 1, 0, 2, 0.01),
+  lightFollow: p('Light', 'Follow pointer', 0.22, 0, 1, 0.01, 'Highlights drift with the pointer'),
+  glow: p('Light', 'Touch glow', 0.7, 0, 2, 0.01, 'Light that blooms inside glass under a finger'),
+
+  // --- Shadow
+  shadow: p('Shadow', 'Shadow', 0.28, 0, 1, 0.01),
+  shadowSoft: p('Shadow', 'Softness', 16, 1, 60, 0.5, 'px'),
+  shadowDist: p('Shadow', 'Distance', 0.8, 0, 2, 0.01, 'Offset as a fraction of drop height'),
+  caustics: p('Shadow', 'Caustics', 0.55, 0, 2, 0.01, 'Light focused by the drop onto the surface'),
+  contact: p('Shadow', 'Contact shadow', 0.22, 0, 1, 0.01),
+
+  // --- Liquid: physics
+  tension: p('Liquid', 'Wobble frequency', 2.6, 0.5, 8, 0.05, 'Hz for a 60 px drop; smaller drops quiver faster'),
+  viscosity: p('Liquid', 'Viscosity', 0.16, 0.02, 1, 0.01, 'Damping ratio of the shape modes'),
+  dragStiffness: p('Liquid', 'Drag stiffness', 11, 2, 30, 0.1, 'Hz of the spring that follows the pointer'),
+  dragDamping: p('Liquid', 'Drag damping', 0.78, 0.2, 1.4, 0.01),
+  stretch: p('Liquid', 'Stretch', 0.2, 0, 0.5, 0.005, 'Elongation along velocity'),
+  teardrop: p('Liquid', 'Teardrop', 0.05, 0, 0.2, 0.005),
+  reach: p('Liquid', 'Reach', 12, 0, 48, 0.5, 'px; how far surfaces reach for each other'),
+  attraction: p('Liquid', 'Attraction', 0.25, 0, 1, 0.01),
+  neckStretch: p('Liquid', 'Neck length', 12, 2, 60, 0.5, 'Max length-to-width before a neck tears'),
+  bounceSpeed: p('Liquid', 'Bounce speed', 950, 100, 4000, 10, 'px/s; faster impacts bounce, slower ones merge'),
+  friction: p('Liquid', 'Friction', 1.5, 0, 8, 0.05, '1/s'),
+  restitution: p('Liquid', 'Bounciness', 0.42, 0, 1, 0.01),
+  drift: p('Liquid', 'Idle drift', 0.25, 0, 1, 0.01),
+
+  // --- Toolbar glass
+  uiFrost: p('Toolbar', 'Frost', 3.2, 0, 6, 0.05),
+  uiTint: p('Toolbar', 'Tint', 0.34, 0, 1, 0.01),
+  uiThickness: p('Toolbar', 'Thickness', 16, 2, 60, 0.5, 'px'),
+  uiRimWidth: p('Toolbar', 'Rim width', 14, 2, 40, 0.5, 'px'),
+  uiReach: p('Toolbar', 'Reach', 22, 0, 60, 0.5, 'px; how the bar reaches toward drops'),
+
+  // --- Render
+  taps: p('Render', 'Spectral taps', 8, 3, 12, 1, 'Wavelengths sampled for dispersion'),
+  renderScale: p('Render', 'Render scale', 1, 0.4, 1, 0.05),
+  fieldScale: p('Render', 'Field scale', 1, 0.25, 1, 0.05, 'Resolution of the distance field'),
+  dprCap: p('Render', 'DPR cap', 2, 1, 3, 0.25),
+  exposure: p('Render', 'Exposure', 1, 0.5, 2, 0.01),
+  grain: p('Render', 'Grain', 0.35, 0, 2, 0.01),
+  view: p('Render', 'View', 0, 0, 4, 1, '0 final, 1 field, 2 normals, 3 height, 4 refraction'),
+} satisfies Record<string, ParamDef>;
+
+export type ParamKey = keyof typeof SCHEMA;
+export type Params = Record<ParamKey, number>;
+
+export const PARAM_KEYS = Object.keys(SCHEMA) as ParamKey[];
+
+export function defaultParams(): Params {
+  const out = {} as Params;
+  for (const k of PARAM_KEYS) out[k] = SCHEMA[k].value;
+  return out;
+}
+
+export function clampParam(k: ParamKey, v: number): number {
+  const d = SCHEMA[k];
+  return Math.min(d.max, Math.max(d.min, v));
+}
+
+/** Overwrite known keys from a loose object (e.g. pasted JSON); ignores unknown keys and non-numbers. */
+export function assignParams(target: Params, src: Record<string, unknown>): number {
+  let n = 0;
+  for (const k of PARAM_KEYS) {
+    const v = src[k];
+    if (typeof v === 'number' && Number.isFinite(v)) {
+      target[k] = clampParam(k, v);
+      n++;
+    }
+  }
+  return n;
+}
