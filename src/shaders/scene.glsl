@@ -11,7 +11,7 @@ layout(std140) uniform Scene {
   vec4 sNeckB[MAX_NECKS];     // fa, fb (radii at the span ends), waist half-width, k
   vec4 sNeckC[MAX_NECKS];     // Ra, Rb (drop radii, drive height), hsA, hsB
   vec4 sNeckD[MAX_NECKS];     // hueA, hueB, profile exponent, waist position tw
-  vec4 sNeckE[MAX_NECKS];     // t0, t1 (span ends along a->b), spare, spare
+  vec4 sNeckE[MAX_NECKS];     // t0, t1 (span ends along a->b), thinness (0..1: lowers R), spare
   vec4 sBoxA[MAX_BOXES];      // cx, cy, half width, half height
   vec4 sBoxB[MAX_BOXES];      // corner radius, k, height scale, material mix
   vec4 sBoxC[MAX_BOXES];      // panel (menus get more frost and tint), spare x3
@@ -21,7 +21,6 @@ struct Hit {
   float d;    // signed distance, negative inside (CSS px)
   vec2 g;     // gradient of d (unit where the field is a true distance, shorter inside blends)
   float R;    // local drop radius (drives height and bevel)
-  vec2 Rg;    // gradient of R: where a neck dips below its drops the normal must follow
   float hs;   // height scale (materialize / lensing ramp)
   float mat;  // 0 = drop material, 1 = toolbar material
   float hue;  // per-drop hue offset (films)
@@ -76,30 +75,32 @@ void dropField(int i, vec2 p, out float d, out vec2 g) {
     float v = rho / e;
     sr = e * (0.375 + 0.75 * v * v - 0.125 * v * v * v * v);
     srp = 1.5 * v - 0.5 * v * v * v;
-    wc = v * v * (3.0 - 2.0 * v);
-    dwc = 6.0 * v * (1.0 - v) / e;
-    wcr = v * (3.0 - 2.0 * v) / e;
+    wc = v * v * v * (v * (v * 6.0 - 15.0) + 10.0);
+    dwc = 30.0 * v * v * (1.0 - v) * (1.0 - v) / e;
+    wcr = v * v * (v * (v * 6.0 - 15.0) + 10.0) / e;
   }
   float re = R + (r - R) * wc;
   vec2 grad = (srp - (r - R) * dwc) * u - (dr * wcr) * vec2(-s, c);
-  // The scale makes it a first-order distance at the outline, where it is never below 1.
-  float gm = max(length(grad), 1.0);
+  // The scale makes it a first-order distance at the outline, where it is never below 1; a
+  // smooth floor, so the field has no kink where it starts to apply.
+  float wg;
+  float gm = smax3(length(grad), 1.0, 0.25, wg);
   d = (sr - re) / gm;
   g = grad / gm;
 }
 
 // Neck: a capsule from a to b whose radius narrows to the waist w at tw and widens to fa / fb
 // at the span ends t0 / t1; outside the span the radius stays at fa / fb.
-// Coalescences span centre to centre; threads and stubs span the exposed length.
-// Within e of the axis the distance to it is rounded (a C2 smooth |x|): a plain capsule folds
-// along its axis, which drew a seam down every neck and made threads look like gables.
-// Also returns the gradients of t and of the local radius rl.
+// Coalescences and threads span between their drops; stubs from their drop to the tip.
+// Every piece is C2: the radius follows a quintic step (zero slope and curvature at the waist
+// and at the span ends, so the two halves join without a crease whatever their lengths); within
+// e of the axis the distance to it is rounded by a C2 smooth |x| (a plain capsule folds along its
+// axis, drawing a ridge down every neck); the far-field bound is a cubic smooth max.
 void neckField(int i, vec2 p, out float d, out vec2 g, out float t, out float rl, out vec2 tg, out vec2 rlg) {
   vec4 A = sNeckA[i];
   vec4 B = sNeckB[i];
   vec4 E = sNeckD[i];
   vec4 S = sNeckE[i];
-  float n = max(E.z, 1.0);
   vec2 a = A.xy;
   vec2 ba = A.zw - a;
   float L2 = max(dot(ba, ba), 1e-3);
@@ -108,28 +109,13 @@ void neckField(int i, vec2 p, out float d, out vec2 g, out float t, out float rl
   vec2 dv = p - (a + ba * t);
   float dl = length(dv);
   float tw = E.w;
-  // f(a) = (n+1) a^n - n a^(n+1): flat at the waist and at the span ends, so the gradient is
-  // continuous everywhere and the first-order distance below has no seams. Each side has its
-  // own span and end radius, so the two halves curve differently at the waist; a C2 step
-  // between them keeps the outline's curvature continuous (a mirror shows any jump as a line).
-  float sL = max(tw - S.x, 1e-4);
-  float sR = max(S.y - tw, 1e-4);
   float xr = t - tw;
-  float sx = sign(xr);
-  float aL = min(abs(xr) / sL, 1.0);
-  float aR = min(abs(xr) / sR, 1.0);
-  float pL = pow(max(aL, 1e-4), n - 1.0);
-  float pR = pow(max(aR, 1e-4), n - 1.0);
-  float rLf = B.z + (B.x - B.z) * pL * aL * ((n + 1.0) - n * aL);
-  float rRf = B.z + (B.y - B.z) * pR * aR * ((n + 1.0) - n * aR);
-  float dL = (B.x - B.z) * n * (n + 1.0) * pL * (1.0 - aL) * sx / sL;
-  float dR = (B.y - B.z) * n * (n + 1.0) * pR * (1.0 - aR) * sx / sR;
-  float ep = 0.35 * min(sL, sR);
-  float q = sat(0.5 + 0.5 * xr / ep);
-  float sw = q * q * q * (q * (q * 6.0 - 15.0) + 10.0);
-  float dsw = (q > 0.0 && q < 1.0) ? 15.0 * q * q * (1.0 - q) * (1.0 - q) / ep : 0.0;
-  rl = mix(rLf, rRf, sw);
-  float drdt = mix(dL, dR, sw) + (rRf - rLf) * dsw;
+  bool left = xr < 0.0;
+  float span = max(left ? tw - S.x : S.y - tw, 1e-4);
+  float rEnd = left ? B.x : B.y;
+  float ax = min(abs(xr) / span, 1.0);
+  rl = B.z + (rEnd - B.z) * ax * ax * ax * (ax * (ax * 6.0 - 15.0) + 10.0);
+  float drdt = (rEnd - B.z) * 30.0 * ax * ax * (1.0 - ax) * (1.0 - ax) * sign(xr) / span;
   tg = (tt > 0.0 && tt < 1.0) ? ba / L2 : vec2(0.0);
   rlg = drdt * tg;
   float e = max(0.8 * B.z, 0.3);
@@ -144,21 +130,20 @@ void neckField(int i, vec2 p, out float d, out vec2 g, out float t, out float rl
     sg = dv * ((1.5 - 0.5 * u * u) / e);
   }
   // Distance estimate: (sd - rl) scaled by each half's mean steepness, blended along the whole
-  // neck. A local scale (the gradient's length at the point) dips wherever the outline turns
-  // steeply, and a scale that switches at the waist steps; either way the far field bent, and
-  // pulled bumps and lines into the union. Never below 1, so the field cannot blow up near the axis.
+  // neck, never below 1 and smoothly capped at 4. A local scale dips where the outline turns
+  // steeply and bends the far field.
   float L = sqrt(L2);
-  float kL = (B.x - B.z) / (sL * L);
-  float kR = (B.y - B.z) / (sR * L);
-  float qa = sat((t - S.x) / max(S.y - S.x, 1e-4));
-  float gm = min(sqrt(1.0 + mix(kL * kL, kR * kR, qa * qa * (3.0 - 2.0 * qa))), 4.0);
+  float kL = (B.x - B.z) / (max(tw - S.x, 1e-4) * L);
+  float kR = (B.y - B.z) / (max(S.y - tw, 1e-4) * L);
+  float qa = step5((t - S.x) / max(S.y - S.x, 1e-4));
+  float wq;
+  float gm = smin3(sqrt(1.0 + mix(kL * kL, kR * kR, qa)), 4.0, 0.5, wq);
   d = (sd - rl) / gm;
   g = (sg - rlg) / gm;
-  // Far from the surface the first-order estimate can fall below a hard bound: the neck lies
-  // inside the capsule of its widest radius. A smooth max keeps the field free of creases.
+  // The neck lies inside the capsule of its widest radius: a lower bound far from the surface.
   float far = dl - max(max(B.x, B.y), B.z);
   float wf;
-  d = -smin(-d, -far, 4.0, wf);
+  d = smax3(d, far, 6.0, wf);
   g = mix(g, dl > 1e-4 ? dv / dl : vec2(0.0), wf);
 }
 
@@ -181,18 +166,14 @@ void boxField(int i, vec2 p, out float d, out vec2 g) {
   else g = vec2(0.0, sg.y);
 }
 
-// Adds one shape to the union. smin's weight w gives the exact distance and gradient. The
-// attributes blend over their own reach ka >= k with a C1 weight, so R (which sets the height)
-// changes gently where a neck meets its drop and its gradient, which the normal takes, stays
-// continuous.
-void unite(inout Hit h, float d, vec2 g, float k, float ka, float R, vec2 Rg, float hs, float mat, float hue, float panel) {
+// Adds one shape to the union with a cubic (C2) smooth minimum over 1.5 k, which bulges as far as
+// the old quadratic one over k did. Attributes blend over their own reach ka with a quintic
+// step, so R, which sets the height, changes with continuous slope and curvature. The normal is
+// taken from the final height by finite differences, so these are the only things it depends on.
+void unite(inout Hit h, float d, vec2 g, float k, float ka, float R, float hs, float mat, float hue, float panel) {
   float w;
-  ka = max(ka, 0.5);
-  float wa = sat(0.5 + 0.5 * (h.d - d) / ka);
-  vec2 gw = (wa > 0.0 && wa < 1.0) ? (0.5 / ka) * (h.g - g) : vec2(0.0);
-  float dn = smin(h.d, d, k, w);
-  float ws = wa * wa * (3.0 - 2.0 * wa);
-  h.Rg = mix(h.Rg, Rg, ws) + (R - h.R) * (6.0 * wa * (1.0 - wa)) * gw;
+  float ws = step5(0.5 + 0.5 * (h.d - d) / max(ka, 0.5));
+  float dn = smin3(h.d, d, 1.5 * k, w);
   h.R = mix(h.R, R, ws);
   h.hs = mix(h.hs, hs, ws);
   h.mat = mix(h.mat, mat, ws);
@@ -203,30 +184,42 @@ void unite(inout Hit h, float d, vec2 g, float k, float ka, float R, vec2 Rg, fl
 }
 
 Hit sceneField(vec2 p) {
-  Hit h = Hit(1e4, vec2(0.0, -1.0), 1.0, vec2(0.0), 0.0, 0.0, 0.0, 0.0);
+  Hit h = Hit(1e4, vec2(0.0, -1.0), 1.0, 0.0, 0.0, 0.0, 0.0);
   int nd = int(sInfo.x);
   int nn = int(sInfo.y);
   int nb = int(sInfo.z);
   float k = sInfo.w;
   // Toolbar glass first: bar and menus blend with each other at their own k, while drops meet
-  // them at the drops' smaller reach, so a menu never swallows a drop.
+  // them at the drops' smaller reach, so a menu never swallows a drop. (Boxes keep the quadratic
+  // blend the toolbar was designed with; they are flat slabs, so it has no crease to show.)
   for (int i = 0; i < MAX_BOXES; i++) {
     if (i >= nb) break;
     float d; vec2 g;
     boxField(i, p, d, g);
     vec4 B = sBoxB[i];
     if (d > h.d + B.y) continue;
-    unite(h, d, g, B.y, B.y, min(sBoxA[i].z, sBoxA[i].w), vec2(0.0), B.z, B.w, 0.0, sBoxC[i].x);
+    float w;
+    float ws = step5(0.5 + 0.5 * (h.d - d) / max(B.y, 0.5));
+    h.d = smin(h.d, d, B.y, w);
+    h.g = mix(h.g, g, w);
+    h.R = mix(h.R, min(sBoxA[i].z, sBoxA[i].w), ws);
+    h.hs = mix(h.hs, B.z, ws);
+    h.mat = mix(h.mat, B.w, ws);
+    h.hue = mix(h.hue, 0.0, ws);
+    h.panel = mix(h.panel, sBoxC[i].x, ws);
   }
   for (int i = 0; i < MAX_DROPS; i++) {
     if (i >= nd) break;
     vec4 D = sDrop[i];
     vec4 X = sAttr[i];
     float ka = max(2.0 * k, 0.5);
-    if (length(p - D.xy) - X.z > h.d + ka) continue; // bounded: cannot change the union
+    // Bounded: beyond the larger of both reaches it cannot change the union. A deformed drop's
+    // distance estimate divides by its gradient's length (up to about 1.6), so the cheap bound is
+    // scaled to stay below it; a cull inside the attribute reach cut the blend off in a line.
+    if ((length(p - D.xy) - X.z) / 1.6 > h.d + max(ka, 1.5 * k)) continue;
     float d; vec2 g;
     dropField(i, p, d, g);
-    unite(h, d, g, k, ka, D.z, vec2(0.0), D.w, X.y, X.x, 0.0);
+    unite(h, d, g, k, ka, D.z, D.w, X.y, X.x, 0.0);
   }
   for (int i = 0; i < MAX_NECKS; i++) {
     if (i >= nn) break;
@@ -239,38 +232,24 @@ Hit sceneField(vec2 p) {
     vec4 E = sNeckD[i];
     vec4 S = sNeckE[i];
     // A thin thread stands about as tall as it is wide, not as tall as its drops: R follows the
-    // thickness the neck stands for. That is its radius along the exposed span, growing fast past
-    // the span's ends (inside the drops it joins, which it must not dent), and never less than
-    // the depth of the union (where a third drop fills the gap, the neck is no longer thin).
-    // Every clamp is smooth, so R has no kinks.
+    // thickness the neck stands for. That is its radius along the span, growing past the span's
+    // ends (inside the drops it joins, which it must not dent), and never less than the depth of
+    // the union. All clamps are cubic smooth min / max.
     float L = length(sNeckA[i].zw - sNeckA[i].xy);
-    float wc;
-    // px past each end of the span, each smoothed over its junction's own size (the thread meets
-    // the drop's wall a little inside the rim; a faster climb shows as a stripe across the neck).
-    // Two separate terms: the larger of the two would fold in the middle of a short thread.
-    // Measured on the unclamped axis: t stops at the drop centres, and a slope cut off there drew
-    // a line across merging drops.
     vec2 ba = sNeckA[i].zw - sNeckA[i].xy;
-    vec2 ttg = ba / max(dot(ba, ba), 1e-3);
-    float tt = dot(p - sNeckA[i].xy, ttg);
-    float wa; float wb;
-    float past = -smin(L * (tt - S.x), 0.0, 0.6 * B.x + 3.0, wa) - smin(L * (S.y - tt), 0.0, 0.6 * B.y + 3.0, wb);
-    float rho = rl + past;
-    vec2 rhog = rlg + L * (wa - wb) * ttg;
-    float dn = smin(h.d, d, B.w, wc);
-    vec2 gn = mix(h.g, g, wc);
-    rho = -smin(-rho, dn, 0.25 * rl + 2.0, wc);
-    rhog = mix(rhog, -gn, wc);
-    // Drop-to-drop attributes follow a smoothstep of t: t is clamped at the drop centres, and a
-    // linear ramp would put a kink in R there, which a mirror shows as a line.
-    float ta = t * t * (3.0 - 2.0 * t);
+    float tt = dot(p - sNeckA[i].xy, ba) / max(dot(ba, ba), 1e-3);
+    // Clamps on R are weighted blends, not smooth minima: a smooth minimum dips below both of its
+    // inputs where they are close, and that dented the height where a thread meets its drop.
+    float wx;
+    float past = smax3(L * (S.x - tt), 0.0, 0.9 * B.x + 4.0, wx) + smax3(L * (tt - S.y), 0.0, 0.9 * B.y + 4.0, wx);
+    float wc;
+    float dn = smin3(h.d, d, 1.5 * B.w, wc);
+    float rho = blendMax(rl + past, -dn, 0.5 * rl + 4.0);
+    float ta = step5(t);
     float Rd = mix(C.x, C.y, ta);
-    vec2 Rdg = (C.y - C.x) * 6.0 * t * (1.0 - t) * tg;
-    float Rn = smin(2.2 * rho, Rd, 0.3 * Rd + 1.0, wc);
-    vec2 Rng = mix(2.2 * rhog, Rdg, wc);
-    Rn = -smin(-Rn, -4.0, 2.0, wc);
-    Rng *= 1.0 - wc;
-    unite(h, d, g, B.w, ka, Rn, Rng, mix(C.z, C.w, ta), 0.0, mix(E.x, E.y, ta), 0.0);
+    float Rn = blendMin(2.2 * rho, Rd, 0.5 * Rd + 2.0);
+    Rn = mix(Rd, blendMax(Rn, 4.0, 3.0), S.z);
+    unite(h, d, g, B.w, ka, Rn, mix(C.z, C.w, ta), 0.0, mix(E.x, E.y, ta), 0.0);
   }
   return h;
 }

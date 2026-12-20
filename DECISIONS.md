@@ -35,6 +35,12 @@ Each entry: what was decided, then why.
   Why: highlights roll off softly, gradients do not band, and wide-gamut screens get richer ink.
 - **Necks are span capsules with the seam-free profile f(a) = (n+1)aⁿ − n·aⁿ⁺¹, slope-limited radii and a far-field bound.**
   Why: zero slope at the waist and at the span ends leaves no crease where a neck meets a drop, and the bound keeps the SDF valid for steep stubs.
+- **The glass normal, for lighting and refraction alike, is the finite-difference gradient of the final height h(p), computed in the field pass (two extra field evaluations per texel, forward differences over half a texel).**
+  Why: one normal from one function, so refraction cannot disagree with shading; any smoothness of h carries over to it. About +20% frame time in a heavy scene under software rendering.
+- **Everything that shapes liquid glass is C2: cubic smooth minimum (over 1.5 k, same bulge as the old quadratic over k) for drops, necks and stubs; quintic steps for attribute weights, neck profiles and drop centres; smooth floors and caps for every distance scale and for the bevel; overshoot-free weighted blends for the clamps on R. Drop culling is conservative.**
+  Why: a hard min, max or clamp anywhere in the field or the height shows as a fold or a kink in a highlight. A smooth minimum used as a clamp dips below both inputs and dented R where a thread met its drop; a culling bound that was not a true bound cut the attribute blend off in a line.
+- **Only thin necks lower the glass toward a round tube (weight fading in below 0.42 of the smaller radius); thread and stub ends flare at most 0.5 px per px.**
+  Why: a wide neck lowered between full-height drops drew a band with steep edges across the waist; steep flares bent the surface sharply at junctions.
 - **A neck's distance to its axis is rounded within 0.8 of its waist (a C2 smooth |x|), and its far-field bound is a smooth max.**
   Why: a plain capsule folds along its axis; with the height taken from the distance, every neck had a seam down its middle and threads looked like gables.
 - **The glass normal uses the field's own gradient, not a normalised one, plus the gradient of the local radius R (a third field target).**

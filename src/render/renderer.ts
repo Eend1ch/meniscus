@@ -9,6 +9,7 @@ import type { SceneDef } from '../scenes/scenes';
 import { NO_INSET, type Insets } from '../ui/safe-area';
 import commonGlsl from '../shaders/common.glsl?raw';
 import sceneGlsl from '../shaders/scene.glsl?raw';
+import materialGlsl from '../shaders/material.glsl?raw';
 import bgCommonGlsl from '../shaders/bg-common.glsl?raw';
 import fieldFrag from '../shaders/field.frag?raw';
 import glassFrag from '../shaders/glass.frag?raw';
@@ -21,7 +22,7 @@ import { MAX_BOXES, MAX_DROPS, MAX_NECKS, SCENE_OFFSETS, SCENE_VEC4 } from './la
 
 export { MAX_BOXES, MAX_DROPS, MAX_NECKS, SCENE_OFFSETS, SCENE_VEC4 };
 
-const CHUNKS = { common: commonGlsl, scene: sceneGlsl, 'bg-common': bgCommonGlsl };
+const CHUNKS = { common: commonGlsl, scene: sceneGlsl, material: materialGlsl, 'bg-common': bgCommonGlsl };
 const DEFINES = { MAX_DROPS, MAX_NECKS, MAX_BOXES, MAX_TAPS };
 
 export interface FrameInput {
@@ -268,6 +269,10 @@ export class Renderer {
     gl.viewport(0, 0, this.fieldW, this.fieldH);
     fp.f2('uViewCss', this.wCss, this.hCss);
     fp.f2('uRes', this.fieldW, this.fieldH);
+    packDropMaterial(p, this.matA);
+    packUiMaterial(p, this.matB);
+    fp.v4('uMatA', this.matA);
+    fp.v4('uMatB', this.matB);
     drawFullscreen(gl, this.vao);
 
     // Shadow pass: every shape moved away from the light by its own height.
@@ -286,8 +291,6 @@ export class Renderer {
 
     // Glass pass.
     if (this.taps.count !== Math.round(p.taps)) this.taps = computeTaps(p.taps);
-    packDropMaterial(p, this.matA);
-    packUiMaterial(p, this.matB);
     const g = this.glass.use();
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, this.canvasW, this.canvasH);

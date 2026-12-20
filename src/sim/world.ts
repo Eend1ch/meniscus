@@ -20,8 +20,8 @@ const BUD_MIN_R = 34;
 /** A second finger on a held drop can pull a tendril from smaller drops. */
 const BUD_MIN_R_SECOND = 20;
 const SAT_MIN_R = 2.4;
-/** Steepest radius change per px along a neck: steeper profiles break the distance field. */
-const SLOPE = 2.5;
+/** Steepest flare of a thread or stub end, in px of radius per px of length. */
+const FLARE = 0.5;
 
 export interface Grab {
   pointerId: number;
@@ -1102,14 +1102,14 @@ export class World {
       ax: number, ay: number, bx: number, by: number,
       fa: number, fb: number, w: number, kk: number,
       Ra: number, Rb: number, hsA: number, hsB: number,
-      hueA: number, hueB: number, nExp: number, tw: number, t0: number, t1: number,
+      hueA: number, hueB: number, nExp: number, tw: number, t0: number, t1: number, thin = 1,
     ) => {
       if (k >= MAX_NECKS) return;
       out.set([ax, ay, bx, by], (O.neckA + k) * 4);
       out.set([fa, fb, w, kk], (O.neckB + k) * 4);
       out.set([Ra, Rb, hsA, hsB], (O.neckC + k) * 4);
       out.set([hueA, hueB, nExp, tw], (O.neckD + k) * 4);
-      out.set([t0, t1, 0, 0], (O.neckE + k) * 4);
+      out.set([t0, t1, thin, 0], (O.neckE + k) * 4);
       k++;
     };
     for (const bd of this.bonds) {
@@ -1120,6 +1120,10 @@ export class World {
       const rS = Math.min(rA, rB);
       const L = Math.max(Math.hypot(B.x - A.x, B.y - A.y), 1e-3);
       const w = Math.max(bd.w, 0);
+      // How much the neck lowers the glass toward a round tube: only thin ones do. A wide neck
+      // lowered between full-height drops made a band with steep edges across the waist.
+      const q = sat((0.42 - w / Math.max(rS, 1)) / 0.24);
+      const thin = q * q * q * (q * (q * 6 - 15) + 10);
       if (!bd.thread) {
         // Waist on the radical line, where the two outlines cross. The neck only fills the notch:
         // each half flares over about one and a half waists and ends just inside its circle, at the
@@ -1134,19 +1138,21 @@ export class World {
         const fA = clamp(0.96 * half(rA, tw * L - eA), wn, 0.9 * rA);
         const fB = clamp(0.96 * half(rB, (1 - tw) * L - eB), wn, 0.9 * rB);
         neck(A.x, A.y, B.x, B.y, fA, fB, wn, clamp(0.3 * w + 5, 4, Math.max(4, 0.35 * rS)), rA, rB, hsOf(A), hsOf(B),
-          A.hue, B.hue, 2, tw, tw - eA / L, tw + eB / L);
+          A.hue, B.hue, 2, tw, tw - eA / L, tw + eB / L, thin);
       } else {
         const t0 = rA / L;
         const t1 = 1 - rB / L;
         const half = Math.max(0, (t1 - t0) * L * 0.5);
         // Ends never narrower than the waist: a fresh, wide thread is a bridge, not a fin.
-        const flare = (r: number) => Math.max(w, Math.min(0.6 * r, 2.2 * w + 3, w + SLOPE * half));
+        // At most one px of flare per px of span: a steeper flare bends the surface so sharply that
+        // the junction read as a crease even with a smooth field.
+        const flare = (r: number) => Math.max(w, Math.min(0.6 * r, 2.2 * w + 3, w + FLARE * half));
         // The fillet where a thread meets its drop scales with the flare, or the flare met the wall
         // almost square-on and showed a collar.
         const fa = flare(rA);
         const fb = flare(rB);
         neck(A.x, A.y, B.x, B.y, fa, fb, w, clamp(Math.max(0.5 * w + 4, 0.45 * Math.max(fa, fb)), 3, Math.max(3, 0.35 * rS)),
-          rA, rB, hsOf(A), hsOf(B), A.hue, B.hue, 2.5, (t0 + t1) / 2, t0, t1);
+          rA, rB, hsOf(A), hsOf(B), A.hue, B.hue, 2.5, (t0 + t1) / 2, t0, t1, thin);
       }
     }
     for (const st of this.stubs) {
@@ -1157,7 +1163,7 @@ export class World {
       // A stub tapers to a rounded tip no wider than its middle: a tip wider than the waist read as
       // a thick chopped stump.
       const fb = Math.max(0.8, Math.min(0.5 * r, 0.8 * st.w));
-      const fa = Math.min(0.6 * r, 2.2 * st.w + 3, st.w + SLOPE * half);
+      const fa = Math.min(0.6 * r, 2.2 * st.w + 3, st.w + FLARE * half);
       const t0 = r / L;
       neck(d.x, d.y, d.x + st.ux * L, d.y + st.uy * L, fa, fb, st.w,
         clamp(Math.max(0.5 * st.w + 4, 0.45 * fa), 3, Math.max(3, 0.35 * r)), r, 2 * fb, hsOf(d), hsOf(d), d.hue, d.hue, 2, (t0 + 1) / 2, t0, 1);

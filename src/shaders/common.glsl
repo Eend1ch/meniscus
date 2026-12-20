@@ -79,3 +79,39 @@ float smin(float a, float b, float k, out float w) {
 vec3 hue3(float h) {
   return sat3(abs(fract(h + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0);
 }
+
+// Cubic smooth minimum: C2 (continuous to the second derivative), unlike the quadratic one, so
+// nothing built on it shows a crease or a kink in a highlight. w is the weight of b: the exact
+// gradient is mix(grad a, grad b, w). It bulges by at most k / 6.
+float smin3(float a, float b, float k, out float w) {
+  if (k < 1e-3) {
+    w = b < a ? 1.0 : 0.0;
+    return min(a, b);
+  }
+  float h = max(k - abs(a - b), 0.0) / k;
+  float c = 0.5 * h * h;
+  w = a < b ? c : 1.0 - c;
+  return min(a, b) - h * h * h * k / 6.0;
+}
+
+float smax3(float a, float b, float k, out float w) {
+  float r = -smin3(-a, -b, k, w);
+  return r;
+}
+
+// Quintic step: zero first and second derivatives at both ends.
+float step5(float x) {
+  x = sat(x);
+  return x * x * x * (x * (x * 6.0 - 15.0) + 10.0);
+}
+
+// Smooth choice between two values without overshoot: a quintic-weighted blend that is a when a
+// is well below b and b when well above, never outside [min, max]. A smooth minimum dips below
+// both near a = b, which put dents into attributes such as the local radius.
+float blendMin(float a, float b, float k) {
+  return mix(b, a, step5(0.5 + 0.5 * (b - a) / max(k, 1e-3)));
+}
+
+float blendMax(float a, float b, float k) {
+  return mix(b, a, step5(0.5 + 0.5 * (a - b) / max(k, 1e-3)));
+}
