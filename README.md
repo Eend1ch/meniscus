@@ -11,7 +11,7 @@ Liquid-glass drops you can drag, merge and tear. Raw WebGL2 + SDF shaders, no li
 ## Features
 
 - Glass drops with refraction, spectral dispersion, frost, Fresnel reflections, caustics and soft shadows.
-- Drops merge through a viscous neck, stretch into threads when pulled by the rim, tear into satellites and split on a double tap. A drop that crosses a thread cuts it and the ends snap back. Area is conserved.
+- Drops merge through a viscous neck and round out with a slight wobble, stretch into threads when pulled by the rim, tear into satellites and split on a double tap. They dent under a finger, glide when flicked and bounce off each other on a hard hit. A drop that crosses a thread cuts it and the ends snap back. Area is conserved.
 - Six materials that morph into each other: Clear, Frost, Water, Honey, Mercury and Bubble (thin-film interference).
 - Six backgrounds, each with its own light and dark design: a live typographic clock, a Swiss grid, moiré rings, a halftone aurora, bokeh, and your own photo or camera.
 - A glass toolbar whose menus bud out of their buttons, and which drops bounce off.
@@ -72,9 +72,9 @@ Each frame has four passes, all in raw WebGL2 with hand-written GLSL:
 1. **Background.** The current scene renders into a half-float texture, then into a mip pyramid that the glass samples for blur and frost. Text comes from a Canvas2D mask drawn once per layout. Animated scenes update at their own rate.
 2. **Field.** One pass evaluates a signed distance field for every drop, neck and toolbar box, blended with a smooth minimum. Drops carry low-order shape modes, so they wobble, squash and grow tips. It stores distance, gradient, local radius and its gradient, material and panel factors.
 3. **Shadow.** A half-resolution pass draws the shapes shifted by their height, for the soft shadow, the contact line and the focused caustic under each drop.
-4. **Glass.** A height profile turns distance into a curved surface; its normal follows the field's own gradient and the change of local size, so necks dip smoothly between their drops. Refraction samples the background along a few spectral taps (Cauchy dispersion), then adds absorption, scatter, Fresnel reflection of a small studio, a GGX highlight, a rim light, thin-film color and liquid metal. A soft tonemap and dithering finish the frame.
+4. **Glass.** A height profile turns distance into a curved surface: small drops are domes that magnify what lies under them, large ones flatten into a slab with a rim. Its normal follows the field's own gradient and the change of local size, so necks dip smoothly between their drops. Refraction samples the background along a few spectral taps (Cauchy dispersion), then adds absorption, scatter, Fresnel reflection of a small studio, a GGX highlight, a rim light, thin-film color and liquid metal. A soft tonemap and dithering finish the frame.
 
-The physics runs at a fixed 240 Hz: springs between drops for merging, an area-preserving neck that thins as it is pulled and tears, and walls and toolbar obstacles that the drops bounce off.
+The physics runs at a fixed 240 Hz: a critically damped pull that turns two touching drops into one, an area-preserving neck that thins as it is pulled and tears, shape modes drawn as ellipses so a wobbling drop stays convex, and walls and toolbar obstacles that the drops bounce off.
 
 The toolbar is ordinary HTML for layout, focus and screen readers. WebGL draws the glass under it and follows each element on a damped spring.
 

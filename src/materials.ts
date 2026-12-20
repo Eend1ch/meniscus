@@ -40,8 +40,8 @@ export const MATERIALS: Material[] = [
     values: {
       ior: 1.333, dispersion: 0.18, thickness: 0.36, profile: 0.32, liquidHue: 192, liquidSat: 0.35, density: 0.22,
       tintAmount: 0, vibrancy: 0.12, reflection: 1, roughness: 0.04, specular: 1.6, edgeDark: 0.1, caustics: 0.8,
-      tension: 3.4, viscosity: 0.07, mergeTime: 0.18, neckStretch: 14, satellite: 0.55, threadPull: 2200,
-      bounceSpeed: 800, friction: 1.2, restitution: 0.5, stretch: 0.24,
+      tension: 3.4, viscosity: 0.07, mergeTime: 0.13, neckStretch: 8, satellite: 0.55, threadPull: 2200,
+      bounceSpeed: 500, friction: 0.7, restitution: 0.64, stretch: 0.24,
     },
   },
   {
@@ -53,7 +53,7 @@ export const MATERIALS: Material[] = [
       ior: 1.49, dispersion: 0.35, thickness: 0.5, profile: 0.3, liquidHue: 36, liquidSat: 0.92, density: 1.5, scatter: 0.55,
       tintAmount: 0.02, vibrancy: 0.3, brightness: 0.04, reflection: 0.85, roughness: 0.07, specular: 1.4,
       edgeDark: 0.22, caustics: 0.75,
-      tension: 1.5, viscosity: 0.62, mergeTime: 1, neckStretch: 50, threadPull: 500, satellite: 0.12, splitSpeed: 260,
+      tension: 1.5, viscosity: 0.62, mergeTime: 0.55, neckStretch: 50, threadPull: 500, satellite: 0.12, splitSpeed: 260,
       dragStiffness: 6.5, dragDamping: 1, stretch: 0.12, teardrop: 0.02, friction: 3.2, restitution: 0.12,
       bounceSpeed: 2600, attraction: 0.4, drift: 0.12,
     },
@@ -66,8 +66,8 @@ export const MATERIALS: Material[] = [
     values: {
       metal: 1, dispersion: 0, thickness: 0.62, profile: 0.7, reflection: 1.15, specular: 2.4, roughness: 0.035,
       rimLight: 0.5, edgeDark: 0, tintAmount: 0, glow: 0.35, shadow: 0.42, caustics: 0, contact: 0.35,
-      tension: 4.2, viscosity: 0.09, mergeTime: 0.12, neckStretch: 6, satellite: 0.62, threadPull: 3500,
-      bounceSpeed: 520, restitution: 0.62, friction: 0.9, stretch: 0.16, attraction: 0.55, reach: 16,
+      tension: 4.2, viscosity: 0.09, mergeTime: 0.1, neckStretch: 6, satellite: 0.62, threadPull: 3500,
+      bounceSpeed: 440, restitution: 0.7, friction: 0.6, stretch: 0.16, attraction: 0.55, reach: 16,
     },
   },
   {
@@ -79,7 +79,7 @@ export const MATERIALS: Material[] = [
       film: 1, ior: 1.04, dispersion: 0, thickness: 0.9, profile: 1, rimWidth: 12, fresnel: 1.35, reflection: 0.55,
       spill: 0.3, edgeDark: 0, tintAmount: 0, specular: 1.6, roughness: 0.03, rimLight: 0.9, shadow: 0.08,
       caustics: 0.12, contact: 0.05, floatHeight: 30,
-      tension: 1.8, viscosity: 0.05, mergeTime: 0.14, neckStretch: 5, satellite: 0, bounceSpeed: 380,
+      tension: 1.8, viscosity: 0.05, mergeTime: 0.12, neckStretch: 5, satellite: 0, bounceSpeed: 380,
       restitution: 0.78, friction: 0.5, drift: 0.7, stretch: 0.18, attraction: 0.1,
     },
   },

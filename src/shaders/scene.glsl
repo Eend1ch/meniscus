@@ -41,11 +41,50 @@ void dropField(int i, vec2 p, out float d, out vec2 g) {
   float c3 = c * (4.0 * c * c - 3.0);
   float s3 = s * (3.0 - 4.0 * s * s);
   float R = D.z;
-  float r = R * (1.0 + M.x * c2 + M.y * s2 + M.z * c3 + M.w * s3);
-  float dr = R * (-2.0 * M.x * s2 + 2.0 * M.y * c2 - 3.0 * M.z * s3 + 3.0 * M.w * c3);
-  vec2 grad = u - (dr / max(rho, 0.5 * R)) * vec2(-s, c);
-  float gm = length(grad);
-  d = (rho - r) / gm;
+  // n = 2 is an exact ellipse of the same area, semi-axes R e^±ε along the mode's axis. The
+  // linear mode R(1 + ε cos 2φ) agrees for small ε but its sides go straight at ε = 0.2 (a
+  // rounded rectangle) and cave in beyond; an ellipse stays convex however far it stretches.
+  float eps = length(M.xy);
+  float a2 = M.x * c2 + M.y * s2;      // ε cos 2φ, φ from the long axis
+  float b2 = M.y * c2 - M.x * s2;      // ε sin 2φ, half its θ-derivative
+  float ex = exp(2.0 * eps);
+  float ch = 0.5 * (ex + 1.0 / ex);
+  float K = eps > 1e-4 ? 0.5 * (ex - 1.0 / ex) / eps : 2.0;
+  float Dn = max(ch - K * a2, 1e-3);
+  float r2 = R * inversesqrt(Dn);
+  float dr2 = r2 * K * b2 / Dn;
+  // n = 3 scales it, held below the amplitude that would flatten the ellipse's flattest side.
+  vec2 m3 = M.zw;
+  float l3 = length(m3);
+  float c3max = 0.075 * exp(-4.0 * eps);
+  if (l3 > c3max) m3 *= c3max / l3;
+  float f3 = 1.0 + m3.x * c3 + m3.y * s3;
+  float df3 = 3.0 * (m3.y * c3 - m3.x * s3);
+  float r = r2 * f3;
+  float dr = dr2 * f3 + r2 * df3;
+  // Within e of the centre the radial distance is rounded (a C2 smooth |x|) and the outline's
+  // angular shape fades to the mean radius, so the field and its gradient are continuous there.
+  // A fold at the centre is hidden by a single drop's flat top, but where two drops of different
+  // size blend, the height follows their radii and the fold showed as a dark mark.
+  float e = 0.5 * R;
+  float sr = rho;
+  float srp = 1.0;
+  float wc = 1.0;
+  float dwc = 0.0;
+  float wcr = 1.0 / max(rho, e);   // wc / rho, finite at the centre
+  if (rho < e) {
+    float v = rho / e;
+    sr = e * (0.375 + 0.75 * v * v - 0.125 * v * v * v * v);
+    srp = 1.5 * v - 0.5 * v * v * v;
+    wc = v * v * (3.0 - 2.0 * v);
+    dwc = 6.0 * v * (1.0 - v) / e;
+    wcr = v * (3.0 - 2.0 * v) / e;
+  }
+  float re = R + (r - R) * wc;
+  vec2 grad = (srp - (r - R) * dwc) * u - (dr * wcr) * vec2(-s, c);
+  // The scale makes it a first-order distance at the outline, where it is never below 1.
+  float gm = max(length(grad), 1.0);
+  d = (sr - re) / gm;
   g = grad / gm;
 }
 
@@ -209,10 +248,15 @@ Hit sceneField(vec2 p) {
     // px past each end of the span, each smoothed over its junction's own size (the thread meets
     // the drop's wall a little inside the rim; a faster climb shows as a stripe across the neck).
     // Two separate terms: the larger of the two would fold in the middle of a short thread.
+    // Measured on the unclamped axis: t stops at the drop centres, and a slope cut off there drew
+    // a line across merging drops.
+    vec2 ba = sNeckA[i].zw - sNeckA[i].xy;
+    vec2 ttg = ba / max(dot(ba, ba), 1e-3);
+    float tt = dot(p - sNeckA[i].xy, ttg);
     float wa; float wb;
-    float past = -smin(L * (t - S.x), 0.0, 0.6 * B.x + 3.0, wa) - smin(L * (S.y - t), 0.0, 0.6 * B.y + 3.0, wb);
+    float past = -smin(L * (tt - S.x), 0.0, 0.6 * B.x + 3.0, wa) - smin(L * (S.y - tt), 0.0, 0.6 * B.y + 3.0, wb);
     float rho = rl + past;
-    vec2 rhog = rlg + L * (wa - wb) * tg;
+    vec2 rhog = rlg + L * (wa - wb) * ttg;
     float dn = smin(h.d, d, B.w, wc);
     vec2 gn = mix(h.g, g, wc);
     rho = -smin(-rho, dn, 0.25 * rl + 2.0, wc);

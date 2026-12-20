@@ -45,6 +45,7 @@ struct Mat {
   float bright; float fresnel; float refl; float spill;
   float spec; float rough; float rimLight; float glow;
   float metal; float film; float edgeDark; float scatter;
+  float crown;
 };
 
 Mat material(float m) {
@@ -55,8 +56,9 @@ Mat material(float m) {
   vec4 e = mix(uMatA[4], uMatB[4], m);
   vec4 f = mix(uMatA[5], uMatB[5], m);
   vec4 g = mix(uMatA[6], uMatB[6], m);
+  vec4 k = mix(uMatA[7], uMatB[7], m);
   return Mat(a.x, a.y, a.z, a.w, b.x, b.y, b.z, b.w, c.x, c.y, c.z, c.w,
-             d.xyz, d.w, e.x, e.y, e.z, e.w, f.x, f.y, f.z, f.w, g.x, g.y, g.z, g.w);
+             d.xyz, d.w, e.x, e.y, e.z, e.w, f.x, f.y, f.z, f.w, g.x, g.y, g.z, g.w, k.x);
 }
 
 vec2 uvOf(vec2 q) {
@@ -172,10 +174,24 @@ vec3 heightProfile(float t, float R, Mat m) {
   float s = 1.0 - pow(om, pe);
   float f = pow(max(s, 0.0), 1.0 / pe);
   float fu = pow(max(s, 1e-6), 1.0 / pe - 1.0) * pow(om, pe - 1.0);
-  float slope = H / b * fu;
-  // A wider bevel moves the same depth to a lower point of the rim.
-  float dhdR = dH * f - (H / b) * fu * u * db;
-  return vec3(H * f, min(slope, 14.0), dhdR);
+  // The crown: a share of the height rises as a gentle dome over the whole drop (depth over
+  // radius), so the flat top magnifies what lies under it like a lens. Without it the middle was a
+  // flat plate and text under it looked printed on top of the drop.
+  // Drops well under the capillary length are domes, as real small drops are; larger ones keep
+  // only the crown share and flatten into the slab with a rim.
+  float qc = sat((R - 0.15 * c) / (0.75 * c));
+  float sc = qc * qc * (3.0 - 2.0 * qc);
+  float crSmall = max(m.crown, 0.7);
+  float cr = mix(crSmall, m.crown, sc);
+  float dcr = (qc > 0.0 && qc < 1.0) ? (m.crown - crSmall) * 6.0 * qc * (1.0 - qc) / (0.75 * c) : 0.0;
+  float v = min(t / R, 1.0);
+  float dome = 1.0 - (1.0 - v) * (1.0 - v);
+  float ddome = t < R ? 2.0 * (1.0 - v) : 0.0;
+  float shape = mix(f, dome, cr);
+  float slope = H * ((1.0 - cr) * fu / b + cr * ddome / R);
+  // A wider bevel moves the same depth to a lower point of the rim; a wider dome rises slower.
+  float dhdR = dH * shape - H * ((1.0 - cr) * fu * u * db / b + cr * ddome * v / R) + H * (dome - f) * dcr;
+  return vec3(H * shape, min(slope, 14.0), dhdR);
 }
 
 vec2 refractOffset(vec3 n, float ior, float h, float gap) {

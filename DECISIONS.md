@@ -47,6 +47,10 @@ Each entry: what was decided, then why.
   Why: each drop and satellite casts its own tight shadow; one global offset doubled small beads.
 - **Small drops get a bevel capped at 0.72R and float lower.**
   Why: they keep a clear window instead of turning into all-rim marbles.
+- **A crown share of the height rises as a paraboloid over the whole drop: 0.7 for drops well under the capillary length, easing to `crown` (0.24) by 0.9 of it.**
+  Why: a flat top is a flat glass plate, so ruler labels under a drop looked printed on top of it. Small drops are domes, as real ones are; big drops keep the slab with a rim.
+- **A drop's field is rounded within half its radius of the centre: a smooth |x| radially, and the shape fades to the mean radius.**
+  Why: the fold at the centre was hidden by the flat top, but where two drops of different size blend, the height follows R and the fold showed as a dark mark.
 
 - **Background switches cross-fade through a snapshot of the old scene (450 ms).**
   Why: the glass refracts the new picture at once without a hard cut; reduced motion shortens it to 200 ms.
@@ -66,22 +70,32 @@ Each entry: what was decided, then why.
   Why: stable at any stiffness or frame rate, and deterministic for tests and captures.
 - **Shape modes n = 2, 3 with frequency ∝ R^-1.5 (Rayleigh).**
   Why: small drops quiver fast and big ones wobble slowly, which reads as surface tension.
+- **n = 2 is drawn as an exact ellipse of the same area; n = 3 stays below 0.075·e^(−4ε), the amplitude that would flatten the ellipse's flattest side.**
+  Why: the linear mode R(1 + ε cos 2φ) has straight sides at ε = 0.2 and caves in beyond: merged and bouncing drops looked like rounded rectangles.
+- **Shape damping is 0.14 + 0.9 × viscosity; merging is a critically damped pull to one centre, and completion passes on only 0.35 of the approach speed as a wobble.**
+  Why: a merged drop must round out within a fraction of a second with a slight wobble. Clear took 0.33 s and then quivered for over a second; Water swung to 0.23.
 - **Drops connect through bonds: a coalescence neck that opens over `mergeTime`, then a thread with conserved area.**
   Why: one model covers merging, stretching and tearing, and total area (drops, threads, stubs) is conserved to 1e-7.
 - **Coalescence inflates both drops so the union keeps its area (circle-lens fixed point).**
   Why: without it the peanut loses volume mid-merge and visibly shrinks.
-- **A thread tears when its waist falls below rS/`neckStretch` (24), leaving a satellite and two retracting stubs.**
-  Why: long glassy threads before pinch-off, as in Rayleigh–Plateau breakup; the satellite gives the tear a beat.
+- **A thread tears when its waist falls below rS/`neckStretch` (12 for Clear, 8 Water, 50 Honey), leaving a satellite and two retracting stubs.**
+  Why: thin liquids pinch off soon, as in Rayleigh–Plateau breakup, so a pulled tendril detaches into a clean round drop; only honey draws long threads. The satellite gives the tear a beat.
 - **A drop that crosses a thread cuts it: the crossed liquid joins the drop, the ends snap back as stubs, no bond forms. Only droplets of 6 px or less, thinner than the thread, are absorbed into it.**
   Why: a thread used to pass through other drops. Stringing the drop as a bead was tried and dropped: the bead's two threads chained drops together and dragged them into odd hourglasses.
-- **Slow contact coalesces; an impact faster than `bounceSpeed` bounces with squash.**
-  Why: drops feel elastic when thrown and viscous when nudged.
+- **Slow contact coalesces; an impact faster than `bounceSpeed` (560 px/s for Clear) bounces with squash. Friction 0.85/s and bounciness 0.62 by default.**
+  Why: drops feel elastic when thrown and viscous when nudged; with the old friction and bounce they stopped short and stuck like objects.
+- **Merge times: Clear 0.2 s, Water 0.13, Mercury 0.1, Bubble 0.12, Honey 0.55.**
+  Why: two drops that touch should become one quickly; honey is slower, not stuck.
+- **A finger landing on a drop dents it: an n = 2 squash and an n = 3 dimple along the touch direction.**
+  Why: the outline springs back, so a tap jiggles the drop instead of it acting like a solid object.
 - **Rim press pulls a tendril, centre press moves the drop, double tap splits a drop or spawns one.**
   Why: one pointer gives three distinct liquid gestures without modes.
 - **Split is a servo-driven division whose waist pinches as the halves part.**
   Why: it reads as a dividing cell and tears in about 0.8 s instead of stretching into a pill.
 - **The opening composition is a hero drop plus two companions on a diagonal.**
   Why: it shows at once that these are separate drops that can merge, while the type stays readable.
+- **The companions keep out of the Type poster's reading line, its captions and paragraph, and out of the hero's reach.**
+  Why: on phones a companion was seeded on the reading line; the line, bent along its lower rim, looked like a contact patch gluing it there.
 
 ## Backgrounds
 - **Six backgrounds: Type (live clock), Grid, Rings, Aurora, Bokeh, Photo or camera.**
@@ -92,6 +106,8 @@ Each entry: what was decided, then why.
   Why: the dark Aurora glows and the light one prints like a riso poster; inversion looks cheap.
 - **Background text is laid out around the toolbar zone and drops what does not fit.**
   Why: phones in portrait and landscape have no room for the Type body copy.
+- **The Type numerals always end above the reading line's caption.**
+  Why: in portrait the minutes came down over "Read at the bottom of the meniscus".
 - **The Grid poster's text sits on its 8 px baseline grid, counted from the top of the frame; captions lead 16 px.**
   Why: the poster says "an 8 px baseline", and the headline and captions were 2 to 4 px off it. Narrow columns let the issue number take the place of the last column numbers.
 

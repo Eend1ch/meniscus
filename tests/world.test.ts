@@ -57,6 +57,36 @@ describe('coalescence', () => {
     expectClose(radiusOf(w.drops[0].area), Math.hypot(60, 55), 1e-9);
   });
 
+  it('touching drops become one round drop within a fraction of a second, with a slight wobble', () => {
+    const w = makeWorld();
+    w.addDrop(700, 500, 62);
+    w.addDrop(700 + 62 + 46 - 1, 500, 46);
+    let done = -1;
+    let peak = 0;
+    for (let i = 0, n = Math.round(1.6 / STEP); i < n; i++) {
+      w.step(STEP);
+      if (done < 0 && w.drops.length === 1) done = w.time;
+      if (done >= 0 && w.time > done + 0.05) peak = Math.max(peak, Math.hypot(w.drops[0].m2x, w.drops[0].m2y));
+    }
+    expect(done).toBeGreaterThan(0);
+    expect(done).toBeLessThan(0.3);
+    // A swing or two, then round.
+    expect(peak).toBeLessThan(0.12);
+    expect(Math.hypot(w.drops[0].m2x, w.drops[0].m2y)).toBeLessThan(0.01);
+  });
+
+  it('a press dents a drop and the outline springs back', () => {
+    const w = makeWorld();
+    const d = w.addDrop(700, 500, 60);
+    w.press(1, 750, 500, 6);
+    run(w, 0.05);
+    const dent = Math.hypot(d.m2x, d.m2y) + Math.hypot(d.m3x, d.m3y);
+    expect(dent).toBeGreaterThan(0.01);
+    w.release(1, 0, 0);
+    run(w, 1.5);
+    expect(Math.hypot(d.m2x, d.m2y) + Math.hypot(d.m3x, d.m3y)).toBeLessThan(0.005);
+  });
+
   it('fast impacts bounce instead of merging', () => {
     const w = makeWorld();
     const a = w.addDrop(600, 500, 50);
