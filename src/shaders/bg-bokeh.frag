@@ -23,7 +23,8 @@ void layer(vec2 p, float cell, vec2 rr, float speed, float seed, float dens, flo
       vec2 h = hash22(c * 1.31 + seed);
       vec2 centre = (c + 0.2 + 0.6 * h) * cell - drift;
       float yN = centre.y / H;
-      float band = exp(-pow((yN - uBand.x) / uBand.y, 2.0));
+      float bz = (yN - uBand.x) / uBand.y;
+      float band = exp(-bz * bz);
       float keep = dens * mix(1.0, band, bandW);
       if (hash21(c * 2.17 + seed + 3.1) > keep) continue;
       float r = mix(rr.x, rr.y, pow(hash21(c + seed + 7.7), 1.6));
@@ -54,7 +55,8 @@ void main() {
   vec3 sky = mix(uSky0, uSky1, smoothstep(0.0, uBand.x, y));
   sky = mix(sky, uSky2, smoothstep(uBand.x, 1.0, y));
   // City haze under the band.
-  sky += uSky1 * 0.6 * exp(-pow((y - uBand.x - 0.04) / (uBand.y * 1.4), 2.0)) * (1.0 - uBand.w);
+  float hz = (y - uBand.x - 0.04) / (uBand.y * 1.4);
+  sky += uSky1 * 0.6 * exp(-hz * hz) * (1.0 - uBand.w);
 
   vec3 light = vec3(0.0);
   vec3 filt = vec3(1.0);

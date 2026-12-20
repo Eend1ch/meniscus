@@ -135,7 +135,7 @@ export class Renderer {
     canvas.height = H;
     this.canvasW = W;
     this.canvasH = H;
-    const specs = texSpecs(gl, this.caps.halfFloatTargets);
+    const specs = texSpecs(gl);
 
     if (this.bgTex) gl.deleteTexture(this.bgTex);
     this.bgFbos.forEach((f) => gl.deleteFramebuffer(f));
@@ -210,7 +210,8 @@ export class Renderer {
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.bgFbos[l]);
       const [w, h] = this.bgSizes[l];
       gl.viewport(0, 0, w, h);
-      down.f1('uSrcLevel', l - 1);
+      const [sw, sh] = this.bgSizes[l - 1];
+      down.f2('uSrcTexel', 1 / sw, 1 / sh);
       down.f2('uDstRes', w, h);
       drawFullscreen(gl, this.vao);
     }

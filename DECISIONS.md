@@ -136,3 +136,24 @@ Each entry: what was decided, then why.
   Why: captures and pixel checks are repeatable.
 - **Headless verification uses Chromium with SwiftShader WebGL2.**
   Why: it renders the real shaders. WebKit and Firefox are attempted from the official Playwright image.
+
+## Verification
+
+- **The matrix (`scripts/verify.mjs`) runs 14 cases in Chromium, WebKit and Firefox against the production build, both themes, desktop and phone.**
+  Why: the publish rule; one script so every engine sees exactly the same scenes.
+- **WebKit and Firefox come from the official Playwright image on mcr.microsoft.com; Firefox runs headful under Xvfb.**
+  Why: `playwright install` is off limits here, and headless Firefox has no WebGL in this container (it shows the CSS fallback).
+- **Captures draw a dozen frames inside requestAnimationFrame before the screenshot.**
+  Why: headless WebKit shows a new WebGL frame only after several presented ones, so one bare render looked stale.
+- **The blur pyramid gets its texel size from the CPU and samples lod 0 of the base level.**
+  Why: textureSize and lod are relative to TEXTURE_BASE_LEVEL; the old read was out of range, and ANGLE and Mesa blurred differently (mercury, frost and menus changed per engine).
+- **No reversed smoothstep edges and no pow of a possibly negative base in any shader.**
+  Why: both are undefined in GLSL and Metal; Mesa returns NaN for pow, and real GPUs need not agree with what was tested.
+- **The fallback honours `clock` and `freeze` like the WebGL poster.**
+  Why: captures of both paths show the same time.
+- **The README hero is a real capture: the Type poster in dark, a drop pulled into a thread that tears and is carried back to merge.**
+  Why: no invented media. It is stepped at 20 fps (`scripts/capture-hero.mjs`), shares one palette with Floyd-Steinberg dithering, and its last 0.4 s cross-fades into the first frame; the return point lands the drop within 2 px of its start.
+- **The gallery stills are tiles of the final Chromium verification captures.**
+  Why: real output of the production build, not mock-ups.
+- **Float render targets are required; a WebGL2 device without them gets the CSS version with its own message.**
+  Why: the field holds signed distances in CSS px, so the old 8-bit path would have drawn broken glass instead of degrading.

@@ -752,6 +752,10 @@ export class App {
       this.toolbar?.hideHint();
       this.gl = gl;
       this.caps = readCaps(gl);
+      if (!this.caps.halfFloatTargets) {
+        void this.giveUp('The graphics context came back without floating-point render targets.');
+        return;
+      }
       this.scenes.forEach((s) => s.dispose?.(gl));
       this.renderer = new Renderer(gl, this.caps);
       this.renderer.warm(this.scenes);

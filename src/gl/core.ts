@@ -3,7 +3,7 @@
 export type GL = WebGL2RenderingContext;
 
 export interface Caps {
-  /** Can render into RGBA16F targets (needed for HDR background and the SDF field). */
+  /** Can render into RGBA16F targets. Required: the SDF field and the HDR background live there. */
   halfFloatTargets: boolean;
   maxTextureSize: number;
   /** Canvas drawing buffer can be tagged as Display P3. */
@@ -144,14 +144,12 @@ export interface TexSpec {
   type: number;
 }
 
-export function texSpecs(gl: GL, half: boolean) {
+/** Render-target formats. Distances, gradients and radii are signed values in CSS px, so the field
+ *  needs float targets; a device without them gets the CSS fallback (see main.ts). */
+export function texSpecs(gl: GL) {
   return {
-    hdr: (half
-      ? { internal: gl.RGBA16F, format: gl.RGBA, type: gl.HALF_FLOAT }
-      : { internal: gl.SRGB8_ALPHA8, format: gl.RGBA, type: gl.UNSIGNED_BYTE }) as TexSpec,
-    field: (half
-      ? { internal: gl.RGBA16F, format: gl.RGBA, type: gl.HALF_FLOAT }
-      : { internal: gl.RGBA8, format: gl.RGBA, type: gl.UNSIGNED_BYTE }) as TexSpec,
+    hdr: { internal: gl.RGBA16F, format: gl.RGBA, type: gl.HALF_FLOAT } as TexSpec,
+    field: { internal: gl.RGBA16F, format: gl.RGBA, type: gl.HALF_FLOAT } as TexSpec,
     rgba8: { internal: gl.RGBA8, format: gl.RGBA, type: gl.UNSIGNED_BYTE } as TexSpec,
   };
 }

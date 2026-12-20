@@ -135,7 +135,7 @@ vec3 envMap(vec3 r) {
   vec3 B = cross(L, T);
   float fwd = dot(r, L);
   vec2 lc = vec2(dot(r, T), dot(r, B));
-  float box = smoothstep(0.62, 0.42, abs(lc.x)) * smoothstep(0.16, 0.08, abs(lc.y)) * step(0.0, fwd);
+  float box = (1.0 - smoothstep(0.42, 0.62, abs(lc.x))) * (1.0 - smoothstep(0.08, 0.16, abs(lc.y))) * step(0.0, fwd);
   c += uLightColor * (box * mix(3.2, 4.2, theme) + pow(max(fwd, 0.0), 24.0) * mix(0.3, 0.12, theme));
   vec3 L2 = normalize(vec3(-L.xy, L.z * 0.5));
   float fd = max(dot(r, L2), 0.0);
@@ -266,8 +266,10 @@ void main() {
     vec3 I = vec3(0.0, 0.0, -1.0);
     vec3 rd = reflect(I, n);
     float cosV = n.z;
-    float F0 = pow((m.ior - 1.0) / (m.ior + 1.0), 2.0);
-    float F = (F0 + (1.0 - F0) * pow(1.0 - cosV, 5.0)) * m.fresnel;
+    float grazing = max(1.0 - cosV, 0.0);   // rounding can put n.z a hair above 1: pow of a negative is undefined
+    float f0r = (m.ior - 1.0) / (m.ior + 1.0);
+    float F0 = f0r * f0r;
+    float F = (F0 + (1.0 - F0) * pow(grazing, 5.0)) * m.fresnel;
     vec3 envR = envMap(rd);
     // Nearby content only shows up in reflections that skim the desk, i.e. towards the rim.
     float spillW = m.spill * (1.0 - smoothstep(0.35, 0.95, rd.z));
@@ -285,7 +287,7 @@ void main() {
     // Liquid metal: mirror of studio and surroundings instead of transmission.
     if (m.metal > 0.001) {
       vec3 metalRefl = envR * 0.9 + bg(p + rd.xy * (R * 0.9 + 20.0), 1.5 + rimF * 2.0) * 0.55;
-      vec3 metalCol = metalRefl * mix(vec3(0.86, 0.88, 0.9), vec3(1.0), pow(1.0 - cosV, 3.0));
+      vec3 metalCol = metalRefl * mix(vec3(0.86, 0.88, 0.9), vec3(1.0), pow(grazing, 3.0));
       col = mix(glassCol, metalCol, m.metal);
     }
 

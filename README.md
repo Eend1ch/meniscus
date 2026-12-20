@@ -2,7 +2,9 @@
 
 Liquid-glass drops you can drag, merge and tear. Raw WebGL2 + SDF shaders, no libraries.
 
-> **Hero GIF: placeholder.** It will be replaced by a real capture.
+![A glass drop over the Type clock is pulled into a thread that tears, then carried back to merge](docs/hero.gif)
+
+<sub>Real capture of the app, stepped at 20 fps in headless Chromium with a software GPU (`npm run capture:hero`).</sub>
 
 ## Features
 
@@ -13,14 +15,25 @@ Liquid-glass drops you can drag, merge and tear. Raw WebGL2 + SDF shaders, no li
 - A glass toolbar whose menus bud out of their buttons, and which drops bounce off.
 - A hidden debug panel with every parameter and "Copy parameters as JSON".
 - Light and dark themes that start from the system setting. Respects reduced motion.
+- Automatic quality profiles for desktops, tablets and phones, tuned from measured frame times.
+- Without WebGL2, a CSS version with draggable backdrop-filter drops and a note that says what is missing.
+
+![Stills: bubble on Grid, mercury on Aurora, honey with the debug panel, frost on Bokeh, water on Rings, the material menu](docs/gallery.jpg)
+
+<sub>Stills from the verification run of the production build (headless Chromium, software GPU).</sub>
 
 ## Run
 
 ```bash
 npm install
 npm run dev
+```
+
+```bash
 npm run build
 ```
+
+`npm test` runs the unit tests (physics and quality profiles). `npm run verify` runs the browser matrix and `npm run capture:hero` records the GIF frames; both need [Playwright](https://playwright.dev/) and a running dev or preview server.
 
 ## Controls
 
@@ -62,7 +75,43 @@ The toolbar is ordinary HTML for layout, focus and screen readers. WebGL draws t
 
 ## Browser support and known limits
 
-Written after verification.
+The full version needs WebGL2 with floating-point render targets (`EXT_color_buffer_float` or `EXT_color_buffer_half_float`), which nearly every WebGL2 device has. It is built for current Chrome, Edge, Firefox and Safari, iOS Safari 15 and later, and Android Chrome; the bundle targets Safari 15 and Chrome, Edge and Firefox 100. Without WebGL2, without float targets, or when the renderer cannot start or the graphics context does not come back, the page shows the CSS version.
+
+**Verified.** 14 scenes in each engine, light and dark, desktop and phone emulation, against the production build, with no console errors:
+
+| Engine | Version | WebGL2 here |
+| --- | --- | --- |
+| Chromium | 158 | SwiftShader, a software renderer |
+| WebKit | 26.6, Playwright's Linux build | software, reported as "Apple GPU" |
+| Firefox | 155 | llvmpipe, a software renderer, with a virtual display (headless Firefox had no WebGL and showed the CSS version) |
+
+None of these is a real GPU or a real phone, and Playwright's WebKit is not Safari. Their frame rates say nothing about real hardware, and iOS behaviour (Metal, the URL bar, safe areas, Low Power Mode) was not tested.
+
+**Where the look or speed degrades**
+
+- Quality is picked per device and adjusted from measured frame times. Desktops start at the full look and may climb one rung higher (3× pixel ratio, more spectral taps). Tablets start lower, and phones start at "phone-lite": 0.85 render scale, 5 taps, a half-resolution field, a smaller shadow buffer and animated backgrounds at two-thirds rate. Phones climb while frames stay smooth, at most to "high". Slow frames step down as far as "minimum": 1.25 pixel ratio, 3 taps and a 0.4 field.
+- On lower rungs dispersion shows in coarser steps, thin threads have softer edges, shadows are blurrier and animated backgrounds are choppier.
+- There is no GPU timer, only frame intervals measured against 60 fps. On a 120 Hz screen anything at or above 60 fps counts as smooth, so a heavy scene may alternate between 120 and 60 fps rather than lower its quality.
+- Display P3 is used only where the canvas supports it and the screen reports a P3 gamut; elsewhere colors are sRGB.
+- The camera background needs HTTPS and permission. Photos are scaled to at most 4096 px on the long side.
+- In the CSS version the drops can be thrown, but they do not bend light, merge or tear.
+
+**Check by hand on a real phone** (iOS Safari 15+ and Android Chrome):
+
+1. The opening frame rate and the rung reached: open the debug panel (long-press the theme button) and read its stats line. It should settle without stepping down every few seconds.
+2. Five minutes of dragging, then the same reading: heat may lower the rung, and it should not drop to "minimum" on a recent phone.
+3. Scrolling the URL bar away and back, and rotating the phone: the canvas must refit with no gap, stretch or blur, and the toolbar must stay clear of the notch and the home indicator.
+4. Pinch, double-tap zoom and pull-to-refresh must not move the page. Double-tap on a drop splits it; double-tap on empty space pours a new one.
+5. Every tool and menu item is easy to hit with a thumb (44 px). Menus open and close cleanly, and drops bounce off the open menu.
+6. Camera: the permission prompt, a muted inline picture (no fullscreen player), the front camera mirrored.
+7. Photo: the picker opens; a HEIC photo and a portrait photo appear upright.
+8. Switch to another app for a minute and come back: the glass returns. If it shows "Restoring graphics…", it should clear within a few seconds.
+9. Low Power Mode on iPhone (30 fps cap): the quality should step down rather than stutter.
+10. A 120 Hz phone (ProMotion, or a high-refresh Android phone): motion is smooth and the rung is sensible.
+11. The frosted debug panel and menus render with blur (backdrop-filter, with the `-webkit-` prefix on Safari).
+12. On iPhone the fullscreen button is hidden; on Android Chrome it works.
+13. The system settings Reduce Motion, Reduce Transparency and Increase Contrast: reduced motion stops idle animation, and the others make the toolbar glass denser.
+14. The CSS version: open the page with `?fallback=1`, and on iPhone also with WebGL 2.0 turned off (Settings › Safari › Advanced › Feature Flags; Experimental Features before iOS 17). The note appears and the drops can be dragged and thrown.
 
 ## Credits and inspiration
 

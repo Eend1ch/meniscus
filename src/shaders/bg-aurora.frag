@@ -70,7 +70,7 @@ void main() {
   vec3 e = aurora(cp);
   float I = sat(max(e.r, max(e.g, e.b)) * uMode.w);
   float ridgeAtCell = ridgeY(cp.x, uMode.z - 0.05, 1.3, 4.0);
-  I *= smoothstep(ridgeAtCell + 2.0, ridgeAtCell - 6.0, cp.y);
+  I *= 1.0 - smoothstep(ridgeAtCell - 6.0, ridgeAtCell + 2.0, cp.y);
   float rad = 0.5 * sqrt(I) * uScreen.z;
   float dd = (length(g - cell) - rad) * pitch * k;
   float dotCov = sat(0.5 - dd) * step(0.02, rad);

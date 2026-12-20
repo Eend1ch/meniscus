@@ -11,7 +11,9 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "shoot": "node scripts/shoot.mjs"
+    "shoot": "node scripts/shoot.mjs",
+    "verify": "node scripts/verify.mjs",
+    "capture:hero": "node scripts/capture-hero.mjs"
   },
   "devDependencies": {
     "typescript": "^7.1.2",

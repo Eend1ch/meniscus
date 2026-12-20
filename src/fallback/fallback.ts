@@ -41,9 +41,12 @@ export function startFallback(canvas: HTMLCanvasElement, reason: string) {
 
   const clock = root.querySelector<HTMLElement>('.fb-clock')!;
   const date = root.querySelector<HTMLElement>('.fb-date')!;
+  // Same pinned clock as the WebGL poster for frozen captures (`clock=HH:MM` or `freeze=1`).
+  const url = new URLSearchParams(location.search);
+  const pinned = url.get('clock') ?? (url.get('freeze') === '1' ? '13:47' : null);
   const tick = () => {
     const now = new Date();
-    clock.textContent = clockString(now);
+    clock.textContent = pinned ?? clockString(now);
     date.textContent = dateString(now);
   };
   tick();
