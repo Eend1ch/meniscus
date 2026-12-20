@@ -64,6 +64,8 @@ Each entry: what was decided, then why.
   Why: without it the peanut loses volume mid-merge and visibly shrinks.
 - **A thread tears when its waist falls below rS/`neckStretch` (24), leaving a satellite and two retracting stubs.**
   Why: long glassy threads before pinch-off, as in Rayleigh–Plateau breakup; the satellite gives the tear a beat.
+- **A thread that touches a third drop strings it like a bead: two threads, one to each end, and the crossed liquid joins the drop. A droplet thinner than the thread is swallowed.**
+  Why: liquid wets liquid; a thread used to pass through other drops untouched. The thread's liquid is shared by length, so area stays conserved.
 - **Slow contact coalesces; an impact faster than `bounceSpeed` bounces with squash.**
   Why: drops feel elastic when thrown and viscous when nudged.
 - **Rim press pulls a tendril, centre press moves the drop, double tap splits a drop or spawns one.**
@@ -108,6 +110,10 @@ Each entry: what was decided, then why.
   Why: pulling an edge and double-tapping are not discoverable otherwise, and repeat visitors do not need it.
 - **Photo and camera live in the background menu; the video is muted, playsinline and mirrored for the front camera.**
   Why: your own picture under glass is the most personal background, and mobile Safari needs those attributes.
+- **The camera asks for the rear lens (`facingMode` ideal `environment`); only a camera that is not rear-facing is mirrored.**
+  Why: on a phone you point the glass at the world; laptops fall back to their webcam, which stays a mirror.
+- **Photos and video are uploaded unflipped and flipped once in the shader.**
+  Why: WebGL ignores UNPACK_FLIP_Y_WEBGL for an ImageBitmap, so bitmaps came out upside down while the canvas path did not.
 
 ## Platform
 - **One quality ladder of eight rungs: the device class picks the start, measured frame time moves along it.**
@@ -147,8 +153,8 @@ Each entry: what was decided, then why.
 
 ## Verification
 
-- **The matrix (`scripts/verify.mjs`) runs 14 cases in Chromium, WebKit and Firefox against the production build, both themes, desktop and phone.**
-  Why: the publish rule; one script so every engine sees exactly the same scenes.
+- **The matrix (`scripts/verify.mjs`) runs 15 cases in Chromium, WebKit and Firefox against the production build, both themes, desktop and phone.**
+  Why: the publish rule; one script so every engine sees exactly the same scenes. One case reads pixels back to check that a dropped photo is upright.
 - **WebKit and Firefox come from the official Playwright image on mcr.microsoft.com; Firefox runs headful under Xvfb.**
   Why: `playwright install` is off limits here, and headless Firefox has no WebGL in this container (it shows the CSS fallback).
 - **Captures draw a dozen frames inside requestAnimationFrame before the screenshot.**

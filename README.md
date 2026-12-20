@@ -11,7 +11,7 @@ Liquid-glass drops you can drag, merge and tear. Raw WebGL2 + SDF shaders, no li
 ## Features
 
 - Glass drops with refraction, spectral dispersion, frost, Fresnel reflections, caustics and soft shadows.
-- Drops merge through a viscous neck, stretch into threads when pulled by the rim, tear into satellites and split on a double tap. Area is conserved.
+- Drops merge through a viscous neck, stretch into threads when pulled by the rim, tear into satellites and split on a double tap. A drop that meets a thread is strung on it like a bead; a droplet is swallowed by it. Area is conserved.
 - Six materials that morph into each other: Clear, Frost, Water, Honey, Mercury and Bubble (thin-film interference).
 - Six backgrounds, each with its own light and dark design: a live typographic clock, a Swiss grid, moiré rings, a halftone aurora, bokeh, and your own photo or camera.
 - A glass toolbar whose menus bud out of their buttons, and which drops bounce off.
@@ -47,6 +47,7 @@ Every push to `main` runs the tests, builds the site and deploys it to GitHub Pa
 | Drag the edge of a drop | Pull a thread out of it; pull far enough and it tears |
 | Double-click or double-tap a drop | Split it in two |
 | Push drops together | They merge |
+| Throw a drop across a thread | It is strung on it |
 
 | Key | Action |
 | --- | --- |
@@ -81,7 +82,7 @@ The toolbar is ordinary HTML for layout, focus and screen readers. WebGL draws t
 
 The full version needs WebGL2 with floating-point render targets (`EXT_color_buffer_float` or `EXT_color_buffer_half_float`), which nearly every WebGL2 device has. It is built for current Chrome, Edge, Firefox and Safari, iOS Safari 15 and later, and Android Chrome; the bundle targets Safari 15 and Chrome, Edge and Firefox 100. Without WebGL2, without float targets, or when the renderer cannot start or the graphics context does not come back, the page shows the CSS version.
 
-**Verified.** 14 scenes in each engine, light and dark, desktop and phone emulation, against the production build, with no console errors:
+**Verified.** 15 scenes in each engine, light and dark, desktop and phone emulation, against the production build, with no console errors:
 
 | Engine | Version | WebGL2 here |
 | --- | --- | --- |
@@ -107,7 +108,7 @@ None of these is a real GPU or a real phone, and Playwright's WebKit is not Safa
 3. Scrolling the URL bar away and back, and rotating the phone: the canvas must refit with no gap, stretch or blur, and the toolbar must stay clear of the notch and the home indicator. In landscape, and from a Home Screen bookmark, the poster text (date, scale, column numbers) must stay out of the notch, the rounded corners and the status bar. The first-visit hint must hide the poster's date completely, with no word showing at its end.
 4. Pinch, double-tap zoom and pull-to-refresh must not move the page. Double-tap on a drop splits it; double-tap on empty space pours a new one.
 5. Every tool and menu item is easy to hit with a thumb (44 px). Menus open and close cleanly, and drops bounce off the open menu.
-6. Camera: the permission prompt, a muted inline picture (no fullscreen player), the front camera mirrored.
+6. Camera: the permission prompt, a muted inline picture (no fullscreen player), the rear camera, not mirrored.
 7. Photo: the picker opens; a HEIC photo and a portrait photo appear upright.
 8. Switch to another app for a minute and come back: the glass returns. If it shows "Restoring graphics…", it should clear within a few seconds.
 9. Low Power Mode on iPhone (30 fps cap): the quality should step down rather than stutter.

@@ -403,7 +403,7 @@ export class App {
     const photo = this.scenes.find((s) => s.id === 'photo') as PhotoScene;
     try {
       this.stopCamera();
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
       const v = document.createElement('video');
       v.muted = true;
       v.playsInline = true;
