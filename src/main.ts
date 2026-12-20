@@ -4,8 +4,19 @@ import { createGL, readCaps } from './gl/core';
 
 const NO_FLOAT = 'This GPU runs WebGL2 but cannot render to floating-point textures, which the glass needs.';
 
+/** Vite links the stylesheet after this module, and WebKit can run the module before the sheet
+ *  applies: the canvas would then measure at its default 300×150 and the opening drops would be laid
+ *  out for that size. Wait, at most 5 s, until the canvas is styled. */
+async function stylesApplied(canvas: HTMLCanvasElement) {
+  const t0 = performance.now();
+  while (getComputedStyle(canvas).position !== 'fixed' && performance.now() - t0 < 5000) {
+    await new Promise((done) => setTimeout(done, 16));
+  }
+}
+
 async function boot() {
   const canvas = document.getElementById('scene') as HTMLCanvasElement;
+  await stylesApplied(canvas);
   const url = new URLSearchParams(location.search);
   const theme = url.get('theme');
   if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;

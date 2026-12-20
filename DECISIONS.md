@@ -162,3 +162,5 @@ Each entry: what was decided, then why.
 
 - **GitHub Pages deploys from a workflow on every push to main: tests, build, then the `dist` artifact.**
   Why: HTTPS hosting lets anyone try it and makes the camera and real-phone checks possible; the relative base already serves from `/meniscus/`.
+- **Startup waits until the canvas is styled before measuring or seeding the drops.**
+  Why: the built page links its stylesheet after the module, and WebKit sometimes ran first, so the opening drops were laid out for a 300×150 canvas (seen on the live site).
