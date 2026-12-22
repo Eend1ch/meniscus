@@ -115,6 +115,7 @@ export class Program {
   f3(n: string, x: number, y: number, z: number) { this.gl.uniform3f(this.u(n), x, y, z); }
   f4(n: string, x: number, y: number, z: number, w: number) { this.gl.uniform4f(this.u(n), x, y, z, w); }
   i1(n: string, x: number) { this.gl.uniform1i(this.u(n), x); }
+  i2(n: string, x: number, y: number) { this.gl.uniform2i(this.u(n), x, y); }
   v3(n: string, a: Float32Array | number[]) { this.gl.uniform3fv(this.u(n), a); }
   v4(n: string, a: Float32Array | number[]) { this.gl.uniform4fv(this.u(n), a); }
   v1(n: string, a: Float32Array | number[]) { this.gl.uniform1fv(this.u(n), a); }
@@ -150,6 +151,7 @@ export function texSpecs(gl: GL) {
   return {
     hdr: { internal: gl.RGBA16F, format: gl.RGBA, type: gl.HALF_FLOAT } as TexSpec,
     field: { internal: gl.RGBA16F, format: gl.RGBA, type: gl.HALF_FLOAT } as TexSpec,
+    segs: { internal: gl.RGBA32F, format: gl.RGBA, type: gl.FLOAT } as TexSpec,
     rgba8: { internal: gl.RGBA8, format: gl.RGBA, type: gl.UNSIGNED_BYTE } as TexSpec,
   };
 }
@@ -167,7 +169,15 @@ export function createTexture(gl: GL, w: number, h: number, spec: TexSpec, level
   return t;
 }
 
-export function createFBO(gl: GL, textures: WebGLTexture[], level = 0): WebGLFramebuffer {
+export function createDepth(gl: GL, w: number, h: number): WebGLRenderbuffer {
+  const r = gl.createRenderbuffer()!;
+  gl.bindRenderbuffer(gl.RENDERBUFFER, r);
+  gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
+  gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+  return r;
+}
+
+export function createFBO(gl: GL, textures: WebGLTexture[], level = 0, depth: WebGLRenderbuffer | null = null): WebGLFramebuffer {
   const fb = gl.createFramebuffer()!;
   gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
   const bufs: number[] = [];
@@ -175,6 +185,7 @@ export function createFBO(gl: GL, textures: WebGLTexture[], level = 0): WebGLFra
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, level);
     bufs.push(gl.COLOR_ATTACHMENT0 + i);
   });
+  if (depth) gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
   gl.drawBuffers(bufs);
   const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -198,6 +209,17 @@ export const FULLSCREEN_VS = `#version 300 es
 void main() {
   vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
   gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}
+`;
+
+/** A rectangle uBox (x0, y0, x1, y1 in CSS px, y down), drawn as a four-vertex strip. */
+export const QUAD_VS = `#version 300 es
+precision highp float;
+uniform vec4 uBox;
+uniform vec2 uViewCss;
+void main() {
+  vec2 p = mix(uBox.xy, uBox.zw, vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)));
+  gl_Position = vec4(p.x / uViewCss.x * 2.0 - 1.0, 1.0 - p.y / uViewCss.y * 2.0, 0.0, 1.0);
 }
 `;
 

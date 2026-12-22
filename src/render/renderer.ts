@@ -1,16 +1,21 @@
-// Render pipeline: background (+ blur pyramid in its mip chain) -> SDF field -> glass composite.
+// Render pipeline: background (+ blur pyramid in its mip chain) -> field (toolbar, then one quad per
+// drop) -> shadow field, same shapes -> glass composite.
 
 import {
-  createFBO, createTexture, drawFullscreen, FULLSCREEN_VS, levelsFor, preprocess, Program, texSpecs,
+  createDepth, createFBO, createTexture, drawFullscreen, FULLSCREEN_VS, QUAD_VS, levelsFor, preprocess, Program, texSpecs,
   type Caps, type GL,
 } from '../gl/core';
 import type { Params } from '../params';
+import { MAX_SEGS, type DrawItem } from '../sim/world';
 import type { SceneDef } from '../scenes/scenes';
 import { NO_INSET, type Insets } from '../ui/safe-area';
 import commonGlsl from '../shaders/common.glsl?raw';
 import sceneGlsl from '../shaders/scene.glsl?raw';
 import materialGlsl from '../shaders/material.glsl?raw';
 import bgCommonGlsl from '../shaders/bg-common.glsl?raw';
+import outlineGlsl from '../shaders/outline.glsl?raw';
+import dropFrag from '../shaders/drop.frag?raw';
+import dropShadowFrag from '../shaders/drop-shadow.frag?raw';
 import fieldFrag from '../shaders/field.frag?raw';
 import glassFrag from '../shaders/glass.frag?raw';
 import downFrag from '../shaders/down.frag?raw';
@@ -18,12 +23,14 @@ import shadowFrag from '../shaders/shadow.frag?raw';
 import copyFrag from '../shaders/copy.frag?raw';
 import { computeTaps, MAX_TAPS, packDropMaterial, packUiMaterial, type Taps } from './optics';
 
-import { MAX_BOXES, MAX_DROPS, MAX_NECKS, SCENE_OFFSETS, SCENE_VEC4 } from './layout';
+import { GROUP_ROWS, MAX_BOXES, SCENE_VEC4, SEG_ROWS, SEG_W } from './layout';
 
-export { MAX_BOXES, MAX_DROPS, MAX_NECKS, SCENE_OFFSETS, SCENE_VEC4 };
+export { SCENE_VEC4 };
 
-const CHUNKS = { common: commonGlsl, scene: sceneGlsl, material: materialGlsl, 'bg-common': bgCommonGlsl };
-const DEFINES = { MAX_DROPS, MAX_NECKS, MAX_BOXES, MAX_TAPS };
+const CHUNKS = { common: commonGlsl, scene: sceneGlsl, material: materialGlsl, outline: outlineGlsl, 'bg-common': bgCommonGlsl };
+const DEFINES = { MAX_BOXES, MAX_TAPS, SEG_W, SEG_ROWS, FAR: '4.0' };
+/** How far outside a drop its field is drawn, CSS px: past the reach of the contact shadow. */
+const FIELD_MARGIN = 40;
 
 export interface FrameInput {
   time: number;
@@ -32,7 +39,11 @@ export interface FrameInput {
   theme: number;
   params: Params;
   scene: SceneDef;
+  /** Toolbar glass, laid out as the Scene uniform block. */
   sceneData: Float32Array;
+  /** Outline segments of all drops, and which belong to which. */
+  segs: Float32Array;
+  drops: DrawItem[];
   glows: Float32Array;
   glowCount: number;
   light: [number, number, number];
@@ -47,6 +58,9 @@ export class Renderer {
   private glass: Program;
   private down: Program;
   private shadow: Program;
+  private drop: Program;
+  private dropShadow: Program;
+  private segTex: WebGLTexture;
   private copy: Program;
   private scenePrograms = new Map<string, Program>();
   private ubo: WebGLBuffer;
@@ -56,6 +70,8 @@ export class Renderer {
   private bgSizes: [number, number][] = [];
   private fieldTex: WebGLTexture[] = [];
   private fieldFbo: WebGLFramebuffer | null = null;
+  private fieldDepth: WebGLRenderbuffer | null = null;
+  private shadowDepth: WebGLRenderbuffer | null = null;
   private fieldW = 1;
   private fieldH = 1;
   private shadowTex: WebGLTexture | null = null;
@@ -93,6 +109,9 @@ export class Renderer {
     this.down = new Program(gl, FULLSCREEN_VS, preprocess(downFrag, CHUNKS, DEFINES), 'down');
     this.shadow = new Program(gl, FULLSCREEN_VS, preprocess(shadowFrag, CHUNKS, DEFINES), 'shadow');
     this.copy = new Program(gl, FULLSCREEN_VS, preprocess(copyFrag, CHUNKS, DEFINES), 'copy');
+    this.drop = new Program(gl, QUAD_VS, preprocess(dropFrag, CHUNKS, DEFINES), 'drop');
+    this.dropShadow = new Program(gl, QUAD_VS, preprocess(dropShadowFrag, CHUNKS, DEFINES), 'drop-shadow');
+    this.segTex = createTexture(gl, SEG_W, SEG_ROWS + GROUP_ROWS, texSpecs(gl).segs, 1, gl.NEAREST);
     this.field.block('Scene', 0);
     this.shadow.block('Scene', 0);
     this.ubo = gl.createBuffer()!;
@@ -160,14 +179,18 @@ export class Renderer {
     this.fieldW = fw;
     this.fieldH = fh;
     this.fieldTex = [0, 1, 2].map(() => createTexture(gl, fw, fh, specs.field));
-    this.fieldFbo = createFBO(gl, this.fieldTex);
+    if (this.fieldDepth) gl.deleteRenderbuffer(this.fieldDepth);
+    this.fieldDepth = createDepth(gl, fw, fh);
+    this.fieldFbo = createFBO(gl, this.fieldTex, 0, this.fieldDepth);
 
     if (this.shadowTex) gl.deleteTexture(this.shadowTex);
     if (this.shadowFbo) gl.deleteFramebuffer(this.shadowFbo);
     this.shadowW = sw;
     this.shadowH = sh;
     this.shadowTex = createTexture(gl, sw, sh, specs.field);
-    this.shadowFbo = createFBO(gl, [this.shadowTex]);
+    if (this.shadowDepth) gl.deleteRenderbuffer(this.shadowDepth);
+    this.shadowDepth = createDepth(gl, sw, sh);
+    this.shadowFbo = createFBO(gl, [this.shadowTex], 0, this.shadowDepth);
 
     if (this.fadeTex) gl.deleteTexture(this.fadeTex);
     if (this.fadeFbo) gl.deleteFramebuffer(this.fadeFbo);
@@ -273,7 +296,32 @@ export class Renderer {
     packUiMaterial(p, this.matB);
     fp.v4('uMatA', this.matA);
     fp.v4('uMatB', this.matB);
+    // Every pass writes its distance as depth: the toolbar everywhere, drops where they are nearer.
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.ALWAYS);
     drawFullscreen(gl, this.vao);
+    const last = f.drops[f.drops.length - 1];
+    const rows = last ? Math.ceil(Math.min(last.start + last.count, MAX_SEGS) / SEG_W) : 0;
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.segTex);
+    if (last && rows) {
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, SEG_W, rows, gl.RGBA, gl.FLOAT, f.segs);
+      const gr = Math.min(GROUP_ROWS, Math.ceil((last.first + last.groups) / SEG_W));
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, SEG_ROWS, SEG_W, gr, gl.RGBA, gl.FLOAT, f.segs, SEG_W * SEG_ROWS * 4);
+    }
+    const dp = this.drop.use();
+    gl.depthFunc(gl.LESS);
+    dp.tex('uSegs', 0, this.segTex);
+    dp.f2('uViewCss', this.wCss, this.hCss);
+    dp.f2('uRes', this.fieldW, this.fieldH);
+    dp.v4('uMatA', this.matA);
+    dp.v4('uMatB', this.matB);
+    for (const d of f.drops) {
+      dp.f4('uBox', d.x0 - FIELD_MARGIN, d.y0 - FIELD_MARGIN, d.x1 + FIELD_MARGIN, d.y1 + FIELD_MARGIN);
+      dp.i2('uGroups', d.first, d.groups);
+      dp.f4('uDrop', d.liftR, d.rise, d.hue, 0);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
 
     // Shadow pass: every shape moved away from the light by its own height.
     const L = f.light;
@@ -285,9 +333,27 @@ export class Renderer {
     sp.f2('uViewCss', this.wCss, this.hCss);
     sp.f2('uRes', this.shadowW, this.shadowH);
     sp.f3('uShadowDir', L[0] / lxy, L[1] / lxy, perPx);
-    sp.f4('uHeightDrop', p.thickness, p.capillary, p.floatHeight, 0);
     sp.f4('uHeightUi', p.uiThickness, 1, 3, 0);
+    gl.depthFunc(gl.ALWAYS);
     drawFullscreen(gl, this.vao);
+    const ds = this.dropShadow.use();
+    gl.depthFunc(gl.LESS);
+    ds.tex('uSegs', 0, this.segTex);
+    ds.f2('uViewCss', this.wCss, this.hCss);
+    ds.f2('uRes', this.shadowW, this.shadowH);
+    const m = p.shadowSoft + 4;
+    for (const d of f.drops) {
+      // How far the caster sits above the desk, measured at three quarters of its height.
+      const H = p.thickness * p.capillary * Math.tanh(d.liftR / Math.max(p.capillary, 1));
+      const up = perPx * d.rise * (0.75 * H + p.floatHeight * (0.3 + 0.7 * Math.min(1, d.liftR / 90)));
+      const ox = (L[0] / lxy) * up, oy = (L[1] / lxy) * up;
+      ds.f4('uBox', d.x0 - m - ox, d.y0 - m - oy, d.x1 + m - ox, d.y1 + m - oy);
+      ds.f2('uLift', ox, oy);
+      ds.i2('uGroups', d.first, d.groups);
+      ds.f4('uDrop', d.liftR, d.rise, 0, 0);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+    gl.disable(gl.DEPTH_TEST);
 
     // Glass pass.
     if (this.taps.count !== Math.round(p.taps)) this.taps = computeTaps(p.taps);
@@ -331,6 +397,11 @@ export class Renderer {
     this.glass.dispose();
     this.down.dispose();
     this.shadow.dispose();
+    this.drop.dispose();
+    this.dropShadow.dispose();
+    gl.deleteTexture(this.segTex);
+    if (this.fieldDepth) gl.deleteRenderbuffer(this.fieldDepth);
+    if (this.shadowDepth) gl.deleteRenderbuffer(this.shadowDepth);
     this.copy.dispose();
     this.scenePrograms.forEach((p) => p.dispose());
     if (this.bgTex) gl.deleteTexture(this.bgTex);

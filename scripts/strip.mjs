@@ -15,7 +15,7 @@ const name = process.argv[2] ?? 'tendril';
 const extra = process.argv[3] ?? '';
 mkdirSync(OUT, { recursive: true });
 
-// In-page scenario library: init(M) once, tick(M, t) before every 1/240 s step.
+// In-page scenario library: init(M) once, tick(M, t) before every 1/120 s step.
 const LIB = `
 window.__scen = {
   tendril: {
@@ -35,16 +35,16 @@ window.__scen = {
     frames: [0.08, 0.16, 0.26, 0.38, 0.55, 0.8],
     init(M) {
       const w = M.world, W = w.bounds.w, H = w.bounds.h;
-      w.drops.length = 0;
+      w.clear();
       w.addDrop(W * 0.45, H * 0.5, 120);
       const b = w.addDrop(W * 0.45 + 120 + 85 + 14, H * 0.47, 85);
-      b.vx = -150;
+      w.kick(b, -150, 0, 0);
     },
     tick() {},
   },
   split: {
     frames: [0.1, 0.3, 0.5, 0.65, 0.8, 1.1],
-    init(M) { const d = M.world.drops[0]; M.split(d.x, d.y); },
+    init(M) { M.world.split(M.world.drops[0]); },
     tick() {},
   },
 };
@@ -71,10 +71,10 @@ await page.evaluate((n) => {
 for (const T of frames) {
   const info = await page.evaluate(([n, T]) => {
     const M = window.__meniscus, S = window.__scen[n];
-    while (S.t < T - 1e-9) { S.tick(M, S.t); M.step(1 / 240); S.t += 1 / 240; }
+    while (S.t < T - 1e-9) { S.tick(M, S.t); M.step(1 / 120); S.t += 1 / 120; }
     M.render();
     const st = M.stats();
-    return `drops=${st.drops} bonds=${st.bonds} stubs=${st.stubs} area=${Math.round(st.area)}`;
+    return `drops=${st.drops} repairs=${st.repairs} area=${Math.round(st.area)}`;
   }, [name, T]);
   const file = `${OUT}/${name}-${T.toFixed(2)}.jpg`;
   await page.screenshot({ path: file, type: 'jpeg', quality: 84 });

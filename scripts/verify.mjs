@@ -38,7 +38,7 @@ const CASES = [
     const blob = await new Promise((done) => c.toBlob(done, 'image/png'));
     const dt = new DataTransfer();
     dt.items.add(new File([blob], 'orientation.png', { type: 'image/png' }));
-    for (const d of M.world.drops) { d.x = innerWidth * 0.55; d.y = innerHeight * 0.5; }
+    for (const d of M.world.drops) d.move(innerWidth * 0.55 - d.x, innerHeight * 0.5 - d.y);
     window.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
     await new Promise((done) => setTimeout(done, 1000));
     M.render();

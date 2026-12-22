@@ -3,7 +3,7 @@
 // Usage: node scripts/capture-hero.mjs  (app served at BASE; frames go to OUT as PNG), then
 //        python3 scripts/make-gif.py captures/hero docs/hero.gif  (needs Pillow)
 // Env: BASE (default http://127.0.0.1:5173/), OUT (default captures/hero), FPS (default 20), QUERY,
-//      SECONDS, PATH_KEYS. The return point of the default path lands the drop within 2 px of its start.
+//      SECONDS, PATH_KEYS. The return point of the default path lands the drop within 5 px of its start.
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 const require = createRequire(import.meta.url);
@@ -17,7 +17,7 @@ const SECONDS = Number(process.env.SECONDS ?? 5.4);
 mkdirSync(OUT, { recursive: true });
 
 // Pointer path in viewport fractions: [time s, x, y]; down at the first key, up at the last.
-const PATH = JSON.parse(process.env.PATH_KEYS ?? '[[0.4,0.66,0.47],[1.2,0.93,0.6],[1.8,0.93,0.6],[2.9,0.639,0.51]]');
+const PATH = JSON.parse(process.env.PATH_KEYS ?? '[[0.4,0.66,0.47],[1.3,0.9,0.54],[1.75,0.9,0.54],[2.9,0.6,0.47]]');
 
 const browser = await pw.chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });

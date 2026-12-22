@@ -15,8 +15,16 @@ Each entry: what was decided, then why.
   Why: Linux and some Windows setups have no good UI font, so the system stack falls back to Inter.
 
 ## Rendering
-- **Raw WebGL2, one std140 UBO for the whole liquid scene (drops, necks, boxes).**
-  Why: one upload per frame feeds both the field and glass passes, with no texture packing.
+- **A drop is drawn from its outline alone: the CPU uploads outline segments, one quad per drop sums them per pixel into W = the integral of 1/r over all directions, and the glass is a function of 2/W.**
+  Why: smooth-min unions of discs and neck capsules showed the neck as a separate block with straight cuts and a refraction patch. 2/W is zero with slope one on the outline and an average over all of it inside, so no shape can have a ridge, crease or seam.
+- **2/W is converted to the depth a round drop has at the same value; the bevel, dome and rim settings act on that depth.**
+  Why: single round drops look as they did before to the eye, and every slider keeps its meaning.
+- **The glass normal, for lighting and refraction alike, is the gradient of that height: exact for 2/W, a difference over one texel for the profile.**
+  Why: one normal from one function, so refraction cannot disagree with shading.
+- **The toolbar keeps its own rounded-box field in a UBO; the depth buffer picks the nearest of toolbar and drops.**
+  Why: drops never overlap each other or the bar, so no blending between them is needed, and an outline costs only the pixels around it.
+- **Segments come in groups of 8, taken as two chords by pixels more than 4 group radii away.**
+  Why: the sum over a big drop is about a third of the work, with errors far below one display step.
 - **Two passes: an analytic SDF field into RGBA16F MRT, then full-res glass shading.**
   Why: the field is paid once per pixel, and the glass pass can read it at offsets for shadow and refraction.
 - **The background renders into an RGBA16F texture with a mip blur pyramid (13-tap downsample).**
@@ -33,22 +41,6 @@ Each entry: what was decided, then why.
   Why: tuned on 2x captures for a clear centre, crisp rim and subtle but visible fringes.
 - **Output is tone-mapped (shoulder at 0.8), dithered, and drawn in display-P3 where supported.**
   Why: highlights roll off softly, gradients do not band, and wide-gamut screens get richer ink.
-- **Necks are span capsules with the seam-free profile f(a) = (n+1)aⁿ − n·aⁿ⁺¹, slope-limited radii and a far-field bound.**
-  Why: zero slope at the waist and at the span ends leaves no crease where a neck meets a drop, and the bound keeps the SDF valid for steep stubs.
-- **The glass normal, for lighting and refraction alike, is the finite-difference gradient of the final height h(p), computed in the field pass (two extra field evaluations per texel, forward differences over half a texel).**
-  Why: one normal from one function, so refraction cannot disagree with shading; any smoothness of h carries over to it. About +20% frame time in a heavy scene under software rendering.
-- **Everything that shapes liquid glass is C2: cubic smooth minimum (over 1.5 k, same bulge as the old quadratic over k) for drops, necks and stubs; quintic steps for attribute weights, neck profiles and drop centres; smooth floors and caps for every distance scale and for the bevel; overshoot-free weighted blends for the clamps on R. Drop culling is conservative.**
-  Why: a hard min, max or clamp anywhere in the field or the height shows as a fold or a kink in a highlight. A smooth minimum used as a clamp dips below both inputs and dented R where a thread met its drop; a culling bound that was not a true bound cut the attribute blend off in a line.
-- **Only thin necks lower the glass toward a round tube (weight fading in below 0.42 of the smaller radius); thread and stub ends flare at most 0.5 px per px.**
-  Why: a wide neck lowered between full-height drops drew a band with steep edges across the waist; steep flares bent the surface sharply at junctions.
-- **A neck's distance to its axis is rounded within 0.8 of its waist (a C2 smooth |x|), and its far-field bound is a smooth max.**
-  Why: a plain capsule folds along its axis; with the height taken from the distance, every neck had a seam down its middle and threads looked like gables.
-- **The glass normal uses the field's own gradient, not a normalised one, plus the gradient of the local radius R (a third field target).**
-  Why: normalising restores the fold on the axis, and a neck is lower than its drops: without dh/dR the dip had no shading, so junctions looked flat and boxy.
-- **R in a neck follows the thickness it stands for: 2.2 × its radius, growing past the span's ends, never below the union depth, with smooth clamps.**
-  Why: a thin thread stands about as tall as it is wide, but a thread must not dent the drop it enters, nor a neck pull down a gap that a third drop already fills.
-- **Attributes blend over their own reach (2× the drop reach, 2.5× a neck's) with a C1 weight; necks scale distance by each half's mean slope.**
-  Why: R changed within a few px where a neck met a drop and drew stripes; a local scale bent the far field where an outline turns steeply, which pulled lines into the union.
 - **A half-res shadow pass shifts every shape toward the light by its own height.**
   Why: each drop and satellite casts its own tight shadow; one global offset doubled small beads.
 - **Small drops get a bevel capped at 0.72R and float lower.**
@@ -70,38 +62,34 @@ Each entry: what was decided, then why.
   Why: a rectangle's distance field has a ridge along its medial axis, which showed as a cross.
 
 ## Scene and physics
+- **Each drop is one closed outline of incompressible liquid: potential flow solved on the outline by a boundary-element method, with surface tension, viscosity and contact implicit in one solve per step (`sim/flow.ts`).**
+  Why: circles with wobble modes joined by neck shapes had to swap one shape for another at contact, merge and tear, and every swap was a pop (up to 1650 px of silhouette in one step). No blending of primitives can hide that; with one outline there is nothing to swap.
+- **Merging and tearing are the same edge swap: two outlines (or two sides of one) that come within a film or a break width exchange edges.**
+  Why: the topology changes where the liquid is a couple of px wide, so nothing jumps; necks, threads, satellites and recoil come out of the flow instead of being modelled.
+- **Area is a stored number per drop, summed at merges and shared out at tears; the outline is pulled back to it evenly each step.**
+  Why: total liquid is exact to rounding, and the drawn area stays within 1 %.
+- **Momentum is booked too: a drop's velocity as a whole changes only by fingers, walls, drag and other drops, and drops that lean on each other push back equally.**
+  Why: softened curvature, neck pressure and streaming limits do not cancel exactly around an outline; a small drop joining a big one sent both gliding 420 px.
+- **The neck's round cross-section is a pressure 1/w from the width of liquid behind each point (`pinch`).**
+  Why: flat 2D liquid never pinches off on its own; this is the Rayleigh–Plateau part that makes a stretched neck tear.
+- **Viscosity is the full normal stress 2ν(φ_ss + κφ_n), and curvature stops counting under a radius of `softness`.**
+  Why: without the κ term jets tore bodies apart after a break; below the point spacing curvature is only noise.
+- **The liquid is thicker for about 0.15 s after a gentle merge or a break (`ease`, `settle`).**
+  Why: the corner a joint starts with is infinitely sharp, and at full speed it opened 46 px in one frame.
+- **A drop whose own motion has died is moved as one body, without a solve.**
+  Why: nothing is left that could tremble at rest.
+- **Physics runs at a fixed 120 Hz, cut into up to 6 sub-steps while a joint or break is fresh; a frame spends at most 12 ms on it.**
+  Why: the solve is implicit and stable at that step; on a slow device time slows a little instead of the picture stalling.
+- **When a solve fails (violent throws, scraps) the drop rounds up smoothly as one body and goes on.**
+  Why: a visible reset would be a pop; this is rare and reads as surface tension.
+- **A press anywhere takes hold of a lump of liquid by a damped spring with a limited grip; double tap splits or spawns.**
+  Why: near the rim that draws a thread, in the middle it carries the drop, with no mode in between.
+- **A split is two opposite holds that pull the drop apart, then bring the halves to a stop.**
+  Why: it goes through the same neck and tear as a finger would, and the halves do not fly to the walls.
 - **The first background, "Type", is a giant live clock with graduations and meniscus copy.**
   Why: big high-contrast shapes show lensing best, and the clock keeps the page alive.
-- **Physics runs at a fixed 240 Hz with implicit damped oscillators.**
-  Why: stable at any stiffness or frame rate, and deterministic for tests and captures.
-- **Shape modes n = 2, 3 with frequency ∝ R^-1.5 (Rayleigh).**
-  Why: small drops quiver fast and big ones wobble slowly, which reads as surface tension.
-- **n = 2 is drawn as an exact ellipse of the same area; n = 3 stays below 0.075·e^(−4ε), the amplitude that would flatten the ellipse's flattest side.**
-  Why: the linear mode R(1 + ε cos 2φ) has straight sides at ε = 0.2 and caves in beyond: merged and bouncing drops looked like rounded rectangles.
-- **Shape damping is 0.14 + 0.9 × viscosity; merging is a critically damped pull to one centre, and completion passes on only 0.35 of the approach speed as a wobble.**
-  Why: a merged drop must round out within a fraction of a second with a slight wobble. Clear took 0.33 s and then quivered for over a second; Water swung to 0.23.
-- **Drops connect through bonds: a coalescence neck that opens over `mergeTime`, then a thread with conserved area.**
-  Why: one model covers merging, stretching and tearing, and total area (drops, threads, stubs) is conserved to 1e-7.
-- **Coalescence inflates both drops so the union keeps its area (circle-lens fixed point).**
-  Why: without it the peanut loses volume mid-merge and visibly shrinks.
-- **A thread tears when its waist falls below rS/`neckStretch` (12 for Clear, 8 Water, 50 Honey), leaving a satellite and two retracting stubs.**
-  Why: thin liquids pinch off soon, as in Rayleigh–Plateau breakup, so a pulled tendril detaches into a clean round drop; only honey draws long threads. The satellite gives the tear a beat.
-- **A drop that crosses a thread cuts it: the crossed liquid joins the drop, the ends snap back as stubs, no bond forms. Only droplets of 6 px or less, thinner than the thread, are absorbed into it.**
-  Why: a thread used to pass through other drops. Stringing the drop as a bead was tried and dropped: the bead's two threads chained drops together and dragged them into odd hourglasses.
 - **Slow contact coalesces; an impact faster than `bounceSpeed` (560 px/s for Clear) bounces with squash. Friction 0.85/s and bounciness 0.62 by default.**
   Why: drops feel elastic when thrown and viscous when nudged; with the old friction and bounce they stopped short and stuck like objects.
-- **Merge times: Clear 0.2 s, Water 0.13, Mercury 0.1, Bubble 0.12, Honey 0.55.**
-  Why: two drops that touch should become one quickly; honey is slower, not stuck.
-- **Threads pinch by Rayleigh–Plateau: longer than π(1 + 10·viscosity²) × their width they are unstable, and the waist necks down over τ = 0.09 (w/6)^1.5 (1 + 12·viscosity²) s before it tears. A pulled tendril keeps a smaller reserve (0.35 r² instead of 0.6 r²).**
-  Why: the old rule tore only at a waist of r/24, so a water tendril stretched into a 47-unit rubber band; the old reserve kept it alive past pinch-off. Honey still draws long threads.
-- **A merging neck only fills the notch between the lobes: each half flares over about 1.5 waists and ends inside its circle at the circle's own half-width. A held tendril keeps its neck under 0.55 of its tip; thread-end and stub fillets scale with their flare; stubs taper to their tip.**
-  Why: spanning centre to centre at 0.9 of the smaller radius, the neck drew straight parallel walls (a tendril looked like a bulb on a tube), a collar where it met the larger drop, and stumps with tips wider than their middle.
-- **A finger landing on a drop dents it: an n = 2 squash and an n = 3 dimple along the touch direction.**
-  Why: the outline springs back, so a tap jiggles the drop instead of it acting like a solid object.
-- **Rim press pulls a tendril, centre press moves the drop, double tap splits a drop or spawns one.**
-  Why: one pointer gives three distinct liquid gestures without modes.
-- **Split is a servo-driven division whose waist pinches as the halves part.**
-  Why: it reads as a dividing cell and tears in about 0.8 s instead of stretching into a pill.
 - **The opening composition is a hero drop plus two companions on a diagonal.**
   Why: it shows at once that these are separate drops that can merge, while the type stays readable.
 - **The companions keep out of the Type poster's reading line, its captions and paragraph, and out of the hero's reach.**
@@ -204,7 +192,7 @@ Each entry: what was decided, then why.
 - **The fallback honours `clock` and `freeze` like the WebGL poster.**
   Why: captures of both paths show the same time.
 - **The README hero is a real capture: the Type poster in dark, a drop pulled into a thread that tears and is carried back to merge.**
-  Why: no invented media. It is stepped at 20 fps (`scripts/capture-hero.mjs`), shares one palette with Floyd-Steinberg dithering, and its last 0.4 s cross-fades into the first frame; the return point lands the drop within 2 px of its start.
+  Why: no invented media. It is stepped at 20 fps (`scripts/capture-hero.mjs`), shares one palette with Floyd-Steinberg dithering, and its last 0.4 s cross-fades into the first frame; the return point lands the drop within 5 px of its start.
 - **The gallery stills are tiles of the final Chromium verification captures.**
   Why: real output of the production build, not mock-ups.
 - **Float render targets are required; a WebGL2 device without them gets the CSS version with its own message.**

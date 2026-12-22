@@ -4,12 +4,13 @@ import { createGL, readCaps, type Caps, type GL } from './gl/core';
 import { MaterialMorph, materialById, materialTarget, MATERIALS } from './materials';
 import { assignParams, defaultParams, PARAM_KEYS, type ParamKey, type Params } from './params';
 import { lightVector } from './render/optics';
+import { GROUP_ROWS, SEG_ROWS, SEG_W } from './render/layout';
 import { Renderer, SCENE_VEC4 } from './render/renderer';
 import { safeInsets } from './ui/safe-area';
 import { readingLine } from './scenes/type-mask';
 import { createScenes, type PhotoScene, type SceneDef } from './scenes/scenes';
 import { detectDevice, QUALITY_KEYS, QualityController, startRung, type DeviceClass } from './quality';
-import { radiusOf, World } from './sim/world';
+import { radiusOf, STEP, World } from './sim/world';
 import { DebugPanel } from './ui/debug-panel';
 import { Toolbar, type UiGlow } from './ui/toolbar';
 
@@ -105,6 +106,7 @@ export class App {
   materialId = 'clear';
   private url: URLSearchParams;
   private sceneData = new Float32Array(SCENE_VEC4 * 4);
+  private segs = new Float32Array(SEG_W * (SEG_ROWS + GROUP_ROWS) * 4);
   private glowData = new Float32Array(16);
   private glows: Glow[] = [];
   private tracks = new Map<number, Track>();
@@ -336,13 +338,10 @@ export class App {
     const k = this.reducedMotion.matches ? 0.3 : 1;
     const rnd = this.world.random;
     for (const d of this.world.drops) {
-      if (d.grab) continue;
+      if (this.tracks.size && [...this.tracks.keys()].some((id) => this.world.touching(id) === d)) continue;
       const a = rnd() * Math.PI * 2;
       const s = (380 + rnd() * 520) * k * Math.min(1.4, Math.sqrt(60 / Math.max(radiusOf(d.area), 20)));
-      d.vx += Math.cos(a) * s;
-      d.vy += Math.sin(a) * s;
-      d.v2x += (rnd() - 0.5) * 6 * k;
-      d.v2y += (rnd() - 0.5) * 6 * k;
+      this.world.kick(d, Math.cos(a) * s, Math.sin(a) * s, 160 * k);
     }
   }
 
@@ -464,7 +463,7 @@ export class App {
         const hitsBody = line.body !== null && y + r > line.body[0] && y - r < line.body[1];
         if ((y + r > b0 && y - r < b1) || hitsBody) y = b1 + 2 * r + 8 <= floor ? (b1 + floor) / 2 : b0 - r - 8;
         // Out of the hero's reach too, or the opening scene would merge by itself.
-        const need = base + r + this.params.reach + 0.6 * r + 6;
+        const need = base + r + 0.6 * r + 24;
         const dyh = y - hy;
         const dxNeed = Math.sqrt(Math.max(0, need * need - dyh * dyh));
         if (Math.abs(x - hx) < dxNeed) x = Math.min(w - r - 8, Math.max(r + 8, hx + Math.sign(x - hx || -1) * dxNeed));
@@ -479,9 +478,11 @@ export class App {
     }
   }
 
+  /** Stepped time not yet simulated, s: calls may be shorter than a step. */
+  private owed = 0;
+
   private stepFor(seconds: number) {
-    const n = Math.round(seconds * 240);
-    for (let i = 0; i < n; i++) this.world.step(1 / 240);
+    for (this.owed += seconds; this.owed > STEP * 0.999; this.owed -= STEP) this.world.step(STEP);
   }
 
   resize() {
@@ -545,7 +546,7 @@ export class App {
   }
 
   private draw(time: number) {
-    this.world.pack(this.sceneData, this.params.reach);
+    const drops = this.world.pack(this.segs);
     this.toolbar?.pack(this.sceneData, this.params.uiReach);
     const n = this.packGlows(this.toolbar?.glows() ?? []);
     const L = lightVector(this.params.lightAz + this.lightOffset.az, this.params.lightEl + this.lightOffset.el);
@@ -556,6 +557,8 @@ export class App {
       params: this.params,
       scene: this.scene,
       sceneData: this.sceneData,
+      segs: this.segs,
+      drops,
       glows: this.glowData,
       glowCount: n,
       light: L,
@@ -844,8 +847,7 @@ export class App {
           pxPerCss: app.renderer.pxPerCss,
           caps: app.caps,
           drops: app.world.drops.length,
-          bonds: app.world.bonds.length,
-          stubs: app.world.stubs.length,
+          repairs: app.world.repairs,
           area: app.world.totalArea(),
           scene: app.scene.id,
           material: app.materialId,
