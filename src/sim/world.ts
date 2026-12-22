@@ -40,6 +40,14 @@ const BREAK = 1.4;
 const DUST = 36;
 /** Below this radius a drop is a bead: too small for its flow to be resolved, or seen. */
 const BEAD = 7;
+/** How much a quick pull adds to the give of a neck. */
+const YANK = 3;
+/** Share of the flow inside a drop that outlives the snap of its neck. */
+const RECOIL = 0.7;
+/** Seconds in which the squeeze of a neck comes back after it broke. */
+const STUB = 0.1;
+/** Most tension that help may stand for, px^3/s^2. */
+const HELP = 1.1e8;
 /** Seconds of stillness after which a drop's shape is taken as settled. */
 const CALM = 0.25;
 /** How fast point spacing may grow along the outline, px per px. */
@@ -60,7 +68,9 @@ interface Hold {
   drop: Drop;
   /** The finger a desk grip belongs to. */
   owner?: number;
-  /** Seconds left of a split. */
+  /** For a desk grip after a merge: how far in the finger has pushed, and the grip's full strength. */
+  from?: { x: number; y: number; stiff: number };
+  /** Seconds left, of a split or of a desk grip after a merge. */
   ttl?: number;
   stiff: number;
   /** Target, its velocity, and its offset from the lump's mean position. */
@@ -74,6 +84,10 @@ interface Hold {
   cx: number;
   cy: number;
   size: number;
+  /** When and where a finger came down. */
+  since?: { t: number; x: number; y: number };
+  /** Holds only a part of the drop. */
+  part: boolean;
   /** How much of the lump each outline point stands for. Points come and go as the outline
    *  stretches, but the amount they stand for together does not. */
   weights: Map<Vertex, number>;
@@ -110,6 +124,9 @@ export interface DrawItem {
   /** 0 to 1: how far a freshly poured drop has risen to its full height. */
   rise: number;
   hue: number;
+  /** The drop it is about to join, and how far the film between them is gone. */
+  mate: DrawItem | null;
+  join: number;
 }
 
 export const radiusOf = (area: number) => Math.sqrt(Math.max(area, 0) / Math.PI);
@@ -166,15 +183,25 @@ export class Drop {
   calm = 0;
   /** Seconds before it may merge again. */
   cool = 0;
+  /** Presses on another drop: 1, then fades. */
+  load = 0;
+  /** Desk grip while a held drop pushes it: 1, then fades. */
+  brace = 0;
   /** Push of other drops during this step, times area. */
   jx = 0;
   jy = 0;
   /** Seconds before it may break again: one break at a time. */
   whole = 0;
+  /** The drop whose idle drift it shares, while it rests against others. */
+  lead: Drop = this;
   /** Seconds left of a fresh joint or cut, whose corners need the finest steps. */
   fresh = 0;
   /** 1 at a joint or a cut, then fades: the liquid is thicker while its new corners flow out. */
   thick = 0;
+  /** 1 after a break, then fades: what is left of the neck is a stub now, and nothing squeezes it. */
+  snap = 0;
+  /** Seconds left in which a merge can still be pulled apart again. */
+  young = 0;
   /** Set while it rounds up as one body because its flow could not be followed. */
   mending = false;
   hue: number;
@@ -271,6 +298,15 @@ export class Drop {
     this.push(vx - this.vx, vy - this.vy);
   }
 
+  /** Leaves only a share of the motion inside the drop; the drop as a whole goes on as it was. */
+  still(keep: number) {
+    this.each((v) => {
+      const f = this.vx * (v.x - this.x) + this.vy * (v.y - this.y);
+      v.f = f + (v.f - f) * keep;
+      v.vx = this.vx + (v.vx - this.vx) * keep; v.vy = this.vy + (v.vy - this.vy) * keep;
+    });
+  }
+
   push(dvx: number, dvy: number) {
     this.each((v) => { v.vx += dvx; v.vy += dvy; v.f += dvx * (v.x - this.x) + dvy * (v.y - this.y); });
     this.vx += dvx;
@@ -287,7 +323,7 @@ function nearest(a: Vertex, b: Vertex, x: number, y: number) {
   hit.s = s;
   hit.x = a.x + ex * s;
   hit.y = a.y + ey * s;
-  hit.d = Math.hypot(x - hit.x, y - hit.y);
+  hit.d = Math.sqrt((x - hit.x) * (x - hit.x) + (y - hit.y) * (y - hit.y));
   return hit;
 }
 
@@ -307,7 +343,7 @@ function between(l: Loop, i: number): Vertex {
   return {
     x: (a.x + b.x) / 2 + tx * k, y: (a.y + b.y) / 2 + ty * k,
     vx: (a.vx + b.vx) / 2, vy: (a.vy + b.vy) / 2, f: (a.f + b.f) / 2 + tf * k, nx: a.nx, ny: a.ny, m: len / 2, w: (a.w + b.w) / 2,
-    co: 0, cu: 0, ck: 0, on: false,
+    co: 0, cu: 0, ck: 0, on: false, pl: 0,
   };
 }
 
@@ -374,6 +410,19 @@ function lumpField(x: number, y: number, size: number, ax: number, ay: number): 
   return (x * ax + y * ay) * (q > 1e-4 ? Math.tanh(q) / q : 1);
 }
 
+/** Two drops within reach of each other. */
+interface Pair {
+  a: Drop;
+  b: Drop;
+  /** How much of the air film between them is gone: 0 whole, 1 they join. */
+  gone: number;
+  /** World time it was last in reach. */
+  seen: number;
+}
+
+/** What is left between two outlines that touch at film state `gone`: the gap closes as the film thins. */
+const gapAt = (gone: number) => TOUCH * (1 - 0.6 * gone);
+
 /** Two facing places of one outline: point i, and the edge from j to j + 1. */
 interface Facing {
   i: number;
@@ -394,9 +443,9 @@ export class World {
   private holdId = -1;
   /** Times a drop's flow could not be followed and it was rounded up instead. */
   repairs = 0;
-  /** Pairs that met too fast to merge: they stay apart until they separate. */
-  private bouncing = new Set<string>();
-  /** Pairs that lean on each other this step. */
+  /** Pairs in reach of each other, by their ids. */
+  private pairs = new Map<string, Pair>();
+  /** Pairs that push or pull on each other this step. */
   private resting: [Drop, Drop][] = [];
   private spacing = new Float64Array(2048);
   private forces: Forces = { sigma: 0, pinch: 0, soft: 0, nu: 0, drag: 0, ux: 0, uy: 0, quick: 1, jx: 0, jy: 0, field: () => 0 };
@@ -417,7 +466,7 @@ export class World {
     const l: Loop = [];
     for (let i = 0; i < n; i++) {
       const a = (i / n) * 2 * Math.PI;
-      l.push({ x: x + rr * Math.cos(a), y: y + rr * Math.sin(a), vx: 0, vy: 0, f: 0, nx: Math.cos(a), ny: Math.sin(a), m: (2 * Math.PI * r) / n, w: r, co: 0, cu: 0, ck: 0, on: false });
+      l.push({ x: x + rr * Math.cos(a), y: y + rr * Math.sin(a), vx: 0, vy: 0, f: 0, nx: Math.cos(a), ny: Math.sin(a), m: (2 * Math.PI * r) / n, w: r, co: 0, cu: 0, ck: 0, on: false, pl: 0 });
     }
     const d = new Drop(this.nextId++, [l], areaOf(r), this.random());
     this.drops.push(d);
@@ -437,7 +486,7 @@ export class World {
   clear() {
     this.drops = [];
     this.grabs.clear();
-    this.bouncing.clear();
+    this.pairs.clear();
   }
 
   /** Total liquid. Merging, stretching, tearing and splitting never change it. */
@@ -448,11 +497,11 @@ export class World {
   }
 
   /** Shoves a drop and sets it wobbling (Shake). `wobble` is the speed of the rim. */
-  kick(d: Drop, vx: number, vy: number, wobble: number) {
-    const a = this.random() * Math.PI;
+  kick(d: Drop, vx: number, vy: number, wobble: number, a = this.random() * Math.PI) {
     const c = Math.cos(2 * a), s = Math.sin(2 * a), k = wobble / (2 * Math.max(d.r, 1));
     d.each((v) => { const x = v.x - d.x, y = v.y - d.y; v.f += k * ((x * x - y * y) * c + 2 * x * y * s); });
     d.push(vx, vy);
+    d.calm = 0;
   }
 
   // ------------------------------------------------------------ input
@@ -480,7 +529,7 @@ export class World {
     this.drop(id);
     const second = [...this.grabs.values()].some((g) => g.drop === d && g.id >= 0);
     const local = second ? 1 : R < 26 ? 0 : smooth(this.params.pullZone, Math.min(this.params.pullZone + 0.35, 1.05), Math.hypot(x - d.x, y - d.y) / R);
-    this.grip(d, x, y, local, { id, tx: x, ty: y, mx: 0, my: 0, stiff: 1 });
+    this.grip(d, x, y, local, { id, since: { t: this.time, x, y }, tx: x, ty: y, mx: 0, my: 0, stiff: 1 });
     if (local > 0 && !second && this.params.cling > 0) {
       // The far side clings to the desk, so a pull stretches the drop instead of towing it.
       let far = d.loops[0][0], q = -1;
@@ -499,7 +548,7 @@ export class World {
    * the whole drop. All of the lump's outline moves as one: moving only the skin at the fingertip
    * would draw a spike.
    */
-  private grip(d: Drop, x: number, y: number, local: number, h: Omit<Hold, 'drop' | 'ox' | 'oy' | 'cx' | 'cy' | 'size' | 'weights'>) {
+  private grip(d: Drop, x: number, y: number, local: number, h: Omit<Hold, 'drop' | 'ox' | 'oy' | 'cx' | 'cy' | 'size' | 'part' | 'weights'>) {
     let near = d.loops[0][0];
     let q = Infinity;
     d.each((v) => { const e = Math.hypot(v.x - x, v.y - y); if (e < q) { q = e; near = v; } });
@@ -508,12 +557,12 @@ export class World {
     const lump = Math.max(1.2 * deep, 8);
     const weights = new Map<Vertex, number>();
     for (const v of d.loops[0]) weights.set(v, v.m * (1 - local + local * (1 - smooth(0.85 * lump, 1.35 * lump, Math.hypot(v.x - lx, v.y - ly)))));
-    const g: Hold = { ...h, drop: d, ox: 0, oy: 0, cx: 0, cy: 0, size: local > 0 ? lump / local : Infinity, weights };
+    const g: Hold = { ...h, drop: d, ox: 0, oy: 0, cx: 0, cy: 0, size: local > 0 ? lump / local : Infinity, part: local > 0, weights };
     const m = this.held(g);
     g.ox = g.tx - m.x;
     g.oy = g.ty - m.y;
-    g.cx = lx - m.x;
-    g.cy = ly - m.y;
+    g.cx = local > 0 ? lx - m.x : d.x - m.x;
+    g.cy = local > 0 ? ly - m.y : d.y - m.y;
     this.grabs.set(g.id, g);
     d.calm = 0;
   }
@@ -544,6 +593,13 @@ export class World {
     if (!g) return;
     this.drop(id);
     const s = Math.hypot(vx, vy);
+    const p = g.since;
+    if (p && s < 80 && this.time - p.t < 0.25 && Math.hypot(g.tx - p.x, g.ty - p.y) < 6) {
+      // A tap: the drop quivers, squeezed along the line from its middle to the finger.
+      const d = g.drop;
+      this.kick(d, 0, 0, -this.params.tap * (this.reducedMotion ? 0.2 : 1), Math.atan2(p.y - d.y, p.x - d.x));
+      return;
+    }
     if (s < 1) return;
     const k = Math.min(1, 2600 / s);
     // The held liquid leaves with the finger's speed.
@@ -560,7 +616,7 @@ export class World {
   /** Double tap: pulls the drop apart along its longer axis until its waist breaks. */
   split(d: Drop): boolean {
     if (!this.drops.includes(d) || this.drops.length >= MAX_DROPS || d.r < 9) return false;
-    for (const g of this.grabs.values()) if (g.drop === d && g.ttl !== undefined) return false;
+    for (const g of this.grabs.values()) if (g.drop === d && g.ttl !== undefined && g.owner === undefined) return false;
     let xx = 0, xy = 0, yy = 0;
     d.each((v) => { const x = v.x - d.x, y = v.y - d.y; xx += x * x * v.m; xy += x * y * v.m; yy += y * y * v.m; });
     const round = Math.hypot(xx - yy, 2 * xy) < 0.04 * (xx + yy);
@@ -594,11 +650,13 @@ export class World {
     for (const g of [...this.grabs.values()]) {
       g.tx += g.mx * dt;
       g.ty += g.my * dt;
+      if (g.from) this.resist(g, g.from);
       if (g.ttl !== undefined && (g.ttl -= dt) <= 0) this.grabs.delete(g.id);
     }
     for (const d of this.drops) {
       d.cool = Math.max(0, d.cool - dt);
       d.whole = Math.max(0, d.whole - dt);
+      d.young = Math.max(0, d.young - dt);
       d.thick *= Math.exp(-dt / Math.max(this.params.settle, 0.01));
       if (d.shown < d.area) {
         const was = d.shown;
@@ -609,12 +667,17 @@ export class World {
       }
       d.liftR += (d.r - d.liftR) * (1 - Math.exp(-dt / 0.12));
       if (d.calm < CALM) this.redraw(d);
-      d.each((v) => { v.ck = 0; });
+      d.snap *= Math.exp(-dt / STUB);
+      d.brace *= Math.exp(-dt / 0.12);
+      d.load *= Math.exp(-dt / 0.03);
+      d.each((v) => { v.ck = 0; v.pl = 0; });
       d.jx = d.jy = 0;
+      d.lead = d;
     }
     this.resting.length = 0;
     for (const d of this.drops.slice()) if (d.calm < CALM) this.selfContact(d);
     this.contacts(dt);
+    this.cluster();
     for (const d of this.drops) this.walls(d, dt);
     for (const d of this.drops.slice()) {
       // Where the liquid is quick (a break, a fresh joint) the step is cut so no point outruns it.
@@ -639,15 +702,10 @@ export class World {
   private balance() {
     const pairs = this.resting.filter(([a, b]) => this.drops.includes(a) && this.drops.includes(b));
     while (pairs.length) {
-      const group = new Set(pairs.pop()!);
-      for (let k = pairs.length - 1; k >= 0; k--) {
-        if (!group.has(pairs[k][0]) && !group.has(pairs[k][1])) continue;
-        for (const d of pairs.splice(k, 1)[0]) group.add(d);
-        k = pairs.length;
-      }
+      const group = this.gather(pairs);
       let m = 0, x = 0, y = 0;
       for (const d of group) { m += d.shown; x += d.jx; y += d.jy; }
-      for (const d of group) d.push(-x / m, -y / m);
+      if (x || y) for (const d of group) d.push(-x / m, -y / m);
     }
   }
 
@@ -662,6 +720,12 @@ export class World {
     // Thick liquid is slow to pull itself together where it is thin: that is what lets it spin threads.
     const soft = p.softness * (1 + v * v);
     return { sigma: (w2 * w2 * R * R * R * (1 + soft / R) ** 2) / 6, nu: ((zeta + p.ease * d.thick) * w2 * R * R) / 2, soft, quick: (p.rush * w2 * R) / (0.5 + zeta) };
+  }
+
+  /** Friction of the desk under a drop that a held one pushes, 1/s: it gives way at the shove speed. */
+  private brace(d: Drop): number {
+    if (d.brace < 0.01) return 0;
+    return d.brace * Math.min((0.43 * this.liquid(d).sigma) / (d.r * d.r * this.params.shove), 40);
   }
 
   /** Redraws the outline with points where they are needed, the liquid left as it was. */
@@ -684,6 +748,8 @@ export class World {
       const bend = ((Math.hypot(ux, uy) + Math.hypot(vx, vy)) * 0.5) / Math.max(Math.abs(turn), 1e-3);
       // Flow is fastest around an inward corner, so those are drawn finer.
       ds[i] = clamp(Math.min(0.6 * b.w, (turn < 0 ? 0.25 : 0.4) * bend), low, top);
+      // So is the flat where it touches or nears another drop, or the contact would be a few points.
+      if (b.pl > 0 || b.ck > 0 && b.on) ds[i] = Math.min(ds[i], Math.max(0.07 * d.r, low));
     }
     // Spacing changes gradually along the outline: a jump would feed false energy to the flow.
     for (let k = 1; k < 2 * n0; k++) {
@@ -819,6 +885,7 @@ export class World {
       c.cool = 0.25;
       c.fresh = 0.03;
       c.thick = 0.3;
+      if (tearing) c.snap = 1;
       return c;
     });
     this.drops.splice(this.drops.indexOf(d), 1, ...born);
@@ -839,6 +906,8 @@ export class World {
     }
     const px = born.reduce((q, c) => q + c.vx * c.shown, 0) / d.shown, py = born.reduce((q, c) => q + c.vy * c.shown, 0) / d.shown;
     for (const c of born) {
+      // The snap spends most of what the neck was streaming with, or the stub would punch into its drop.
+      if (tearing) c.still(RECOIL);
       c.push(d.vx - px, d.vy - py);
       this.keepWeights(c);
     }
@@ -882,23 +951,43 @@ export class World {
     })];
   }
 
-  /** Two drops that touch gently join; ones that hit hard, or have just parted, bounce. */
+  /**
+   * Drops close to each other lean over and touch, and stay two: a film of air keeps them apart.
+   * Only a firm push squeezes it out, and it comes back when the push ends.
+   */
   private contacts(dt: number) {
     const p = this.params;
+    const fingers = new Set<Drop>();
+    for (const g of this.grabs.values()) if (g.id >= 0) fingers.add(g.drop);
+    const due: { pair: Pair; x: number; y: number; speed: number }[] = [];
     for (let a = 0; a < this.drops.length; a++) {
       for (let b = a + 1; b < this.drops.length; b++) {
         const A = this.drops[a], B = this.drops[b];
-        const reach = TOUCH + (Math.hypot(A.vx, A.vy) + Math.hypot(B.vx, B.vy)) * dt + 2;
+        const small = Math.min(A.r, B.r);
+        // Small drops feel each other less far.
+        const far = p.attract > 0 && small >= BEAD ? p.reach * Math.min(1, small / 40) : 0;
+        const quick = (Math.hypot(A.vx, A.vy) + Math.hypot(B.vx, B.vy)) * dt;
+        const reach = Math.max(TOUCH + quick + 2, far);
+        if (A.x0 > B.x1 + reach || B.x0 > A.x1 + reach || A.y0 > B.y1 + reach || B.y0 > A.y1 + reach) continue;
         const key = A.id + ':' + B.id;
-        if (A.x0 > B.x1 + reach || B.x0 > A.x1 + reach || A.y0 > B.y1 + reach || B.y0 > A.y1 + reach) { this.bouncing.delete(key); continue; }
-        let best = Infinity, cx = 0, cy = 0, vn = 0;
+        const pair = this.pairs.get(key) ?? { a: A, b: B, gone: 0, seen: -1 };
+        const touch = gapAt(pair.gone);
+        // Pieces of one drop that just broke do not feel each other yet.
+        const suck = far > 0 ? (p.attract * Math.min(this.liquid(A).sigma, this.liquid(B).sigma) / small) * (1 - smooth(0, 0.4, Math.max(A.cool, B.cool))) * (1 - smooth(150, 500, Math.hypot(A.vx - B.vx, A.vy - B.vy))) : 0;
+        let best = Infinity, vn = 0;
         const touches: Touch[] = [];
         const scan = (P: Drop, Q: Drop, onA: boolean) => {
           const l = Q.loops[0];
+          // Only edges that come near the other drop's box can be close to any of its points.
+          const near: number[] = [], m = reach + 6;
+          for (let e = 0; e < l.length; e++) {
+            const u = l[e], w = l[(e + 1) % l.length];
+            if (Math.max(u.x, w.x) > P.x0 - m && Math.min(u.x, w.x) < P.x1 + m && Math.max(u.y, w.y) > P.y0 - m && Math.min(u.y, w.y) < P.y1 + m) near.push(e);
+          }
           for (const v of P.loops[0]) {
             if (v.x < Q.x0 - reach || v.x > Q.x1 + reach || v.y < Q.y0 - reach || v.y > Q.y1 + reach) continue;
             let dm = Infinity, qk = 0, qs = 0, qx = 0, qy = 0;
-            for (let e = 0; e < l.length; e++) {
+            for (const e of near) {
               const h = nearest(l[e], l[(e + 1) % l.length], v.x, v.y);
               if (h.d < dm) { dm = h.d; qk = e; qs = h.s; qx = h.x; qy = h.y; }
             }
@@ -909,32 +998,111 @@ export class World {
             const nx = (w.y - u.y) / el, ny = -(w.x - u.x) / el;
             const sd = (v.x - qx) * nx + (v.y - qy) * ny < 0 && Q.contains(v.x, v.y) ? -dm : dm;
             const rv = (v.vx - u.vx * (1 - qs) - w.vx * qs) * nx + (v.vy - u.vy * (1 - qs) - w.vy * qs) * ny;
-            if (sd < best) {
-              best = sd;
-              vn = rv;
-              cx = (v.x + qx) / 2;
-              cy = (v.y + qy) / 2;
-            }
-            if (sd < TOUCH + Math.max(0, -rv) * dt) touches.push({ v, u, w, s: qs, d: sd, onA });
+            if (sd < best) { best = sd; vn = rv; }
+            // Contact only pushes: surfaces on their way apart are free of each other.
+            if (sd < touch - rv * dt) touches.push({ v, u, w, s: qs, d: sd, onA });
+            // The pull fades out with the gap; only surfaces that face each other feel it.
+            if (suck > 0 && sd < far) v.pl = Math.max(v.pl, suck * (1 - smooth(touch, far, sd)) * smooth(0, 0.6, -(v.nx * nx + v.ny * ny)));
           }
         };
         scan(A, B, true);
         scan(B, A, false);
-        if (best > TOUCH + 6) this.bouncing.delete(key);
-        if (best > TOUCH + Math.max(0, -vn) * dt) continue;
-        A.calm = B.calm = 0;
-        const held = [...this.grabs.values()].some((g) => g.id >= 0 && (g.drop === A || g.drop === B));
-        if (!this.bouncing.has(key) && -vn > p.bounceSpeed && !held) this.bouncing.add(key);
-        if (!this.bouncing.has(key) && A.cool <= 0 && B.cool <= 0 ) {
-          this.merge(A, B, cx, cy, -vn);
-          a = -1;
-          break;
-        }
-        this.lean(A, B, touches);
+        if (best >= Math.max(far, touch + Math.max(0, -vn) * dt)) continue;
+        if (pair.seen < 0) { this.pairs.set(key, pair); A.calm = B.calm = 0; }
+        pair.seen = this.time;
         this.resting.push([A, B]);
+        if (!touches.length) { this.thin(pair, 0, dt); continue; }
+        // How flat they press on each other: the length of the contact against the smaller drop.
+        const tx = -(B.y - A.y), ty = B.x - A.x, tl = Math.max(Math.hypot(tx, ty), 1e-6);
+        let lo = Infinity, hi = -Infinity, cx = 0, cy = 0, nx = 0, ny = 0;
+        for (const { v, onA } of touches) {
+          nx += onA ? v.nx : -v.nx; ny += onA ? v.ny : -v.ny;
+          const s = (v.x * tx + v.y * ty) / tl;
+          lo = Math.min(lo, s); hi = Math.max(hi, s);
+          cx += v.x / touches.length; cy += v.y / touches.length;
+        }
+        this.knock(A, B, nx, ny);
+        this.rub(A, B, dt);
+        A.load = B.load = 1;
+        if (fingers.has(A) !== fingers.has(B)) (fingers.has(A) ? B : A).brace = 1;
+        this.thin(pair, (hi - lo) / small, dt);
+        if (pair.gone >= 1 && A.cool <= 0 && B.cool <= 0) due.push({ pair, x: cx, y: cy, speed: -vn });
+        else this.lean(A, B, touches, touch);
       }
-      if (a < 0) continue;
     }
+    for (const { pair, x, y, speed } of due) {
+      if (this.drops.includes(pair.a) && this.drops.includes(pair.b)) this.merge(pair.a, pair.b, x, y, speed);
+    }
+    for (const [key, q] of this.pairs) {
+      if (q.seen === this.time) continue;
+      this.thin(q, 0, dt);
+      if (q.gone <= 0 || !this.drops.includes(q.a) || !this.drops.includes(q.b)) this.pairs.delete(key);
+    }
+  }
+
+  /**
+   * A blow harder than tension can take up would splash the drops flat. What is over is passed on
+   * between them whole, as between billiard balls; (nx, ny) points from A to B.
+   */
+  private knock(A: Drop, B: Drop, nx: number, ny: number) {
+    const l = Math.hypot(nx, ny);
+    if (l < 1e-6) return;
+    nx /= l; ny /= l;
+    const most = this.params.squash * Math.sqrt(Math.min(this.liquid(A).sigma, this.liquid(B).sigma) / Math.min(A.r, B.r));
+    const over = (A.vx - B.vx) * nx + (A.vy - B.vy) * ny - most;
+    if (over <= 0) return;
+    const m = A.shown + B.shown, a = (over * B.shown) / m, b = (over * A.shown) / m;
+    A.push(-a * nx, -a * ny);
+    B.push(b * nx, b * ny);
+  }
+
+  /** Drops that lie against each other rub: slow sliding and rolling dies out, quick passes hardly feel it. */
+  private rub(A: Drop, B: Drop, dt: number) {
+    const x = A.vx - B.vx, y = A.vy - B.vy, m = A.shown + B.shown;
+    const k = 1 - Math.exp(-this.params.rub * (1 - smooth(40, 200, Math.hypot(x, y))) * dt);
+    A.push((-x * k * B.shown) / m, (-y * k * B.shown) / m);
+    B.push((x * k * A.shown) / m, (y * k * A.shown) / m);
+  }
+
+  /** Moves the film between two drops on: `flat` is how hard they press. */
+  private thin(q: Pair, flat: number, dt: number) {
+    const p = this.params;
+    if (flat > 0 && p.airFilm < 0.01) { q.gone = 1; return; }
+    // The further it has thinned the less it takes to finish.
+    const firm = p.firm * (1 - 0.3 * q.gone), press = smooth(firm, firm + 0.3, flat);
+    // Beads have next to no film: crumbs of a break are taken up at a touch.
+    const time = Math.max(p.airFilm * smooth(BEAD, 20, Math.min(q.a.r, q.b.r)), 0.05);
+    const bead = flat > 0 ? 1 - smooth(BEAD, 14, Math.min(q.a.r, q.b.r)) : 0;
+    const go = Math.max(press, bead);
+    q.gone = clamp(q.gone + dt * (go / time - (1 - go) / 0.3), 0, 1);
+  }
+
+  /** Drops at rest against each other move as one, or their own idle drifts would rub them. */
+  private cluster() {
+    const pairs = this.resting.slice();
+    while (pairs.length) {
+      const group = this.gather(pairs);
+      let calm = Infinity, m = 0, vx = 0, vy = 0;
+      for (const d of group) {
+        calm = Math.min(calm, d.calm);
+        m += d.shown; vx += d.vx * d.shown; vy += d.vy * d.shown;
+      }
+      for (const d of group) d.calm = calm;
+      if (calm < CALM) continue;
+      const lead = [...group][0];
+      for (const d of group) { d.vx = vx / m; d.vy = vy / m; d.lead = lead; }
+    }
+  }
+
+  /** Takes one group of drops that hang together out of a list of pairs. */
+  private gather(pairs: [Drop, Drop][]): Set<Drop> {
+    const group = new Set(pairs.pop()!);
+    for (let k = pairs.length - 1; k >= 0; k--) {
+      if (!group.has(pairs[k][0]) && !group.has(pairs[k][1])) continue;
+      for (const d of pairs.splice(k, 1)[0]) group.add(d);
+      k = pairs.length;
+    }
+    return group;
   }
 
   private merge(A: Drop, B: Drop, x: number, y: number, speed: number) {
@@ -973,20 +1141,62 @@ export class World {
     const big = A.area >= B.area ? A : B;
     const liftR = (A.liftR * A.area + B.liftR * B.area) / area;
     const shown = A.shown + B.shown;
+    const holds = [...this.grabs.values()].filter((g) => g.id >= 0 && (g.drop === A || g.drop === B));
+    const parts = [A, B].map((d) => ({ loop: d.loops[0], x: d.x, y: d.y, r: d.r, g: holds.find((g) => g.drop === d) }));
     big.loops = [joined, ...A.loops.slice(1), ...B.loops.slice(1)];
     big.area = area;
     big.shown = shown;
     big.liftR = liftR;
     big.whole = 0.06;
     big.fresh = 0.04;
+    big.young = holds.length ? this.params.undo : 0;
     big.thick = 1 - smooth(200, 700, speed);
     const small = big === A ? B : A;
     for (const g of this.grabs.values()) if (g.drop === small) g.drop = big;
     this.keepWeights(big);
+    big.each((v) => { v.ck = 0; v.pl = 0; });
     this.drops.splice(this.drops.indexOf(small), 1);
     big.calm = 0;
     big.measure();
     big.push(ux - big.vx, uy - big.vy);
+    // Second thoughts: a finger keeps hold of its own half, and for a moment the desk keeps the other,
+    // so pulling back takes the drop out again.
+    if (!holds.length || this.params.undo <= 0) return;
+    const finger = holds[0].id;
+    for (const { loop, x: hx, y: hy, r, g } of parts) {
+      if (g) this.half(g, hx, hy, r);
+      else {
+        const weights = new Map<Vertex, number>();
+        for (const v of loop) if (joined.includes(v)) weights.set(v, v.m);
+        if (!weights.size) continue;
+        const h: Hold = { id: this.holdId--, drop: big, owner: finger, ttl: this.params.undo, stiff: this.params.cling, tx: hx, ty: hy, mx: 0, my: 0, ox: 0, oy: 0, cx: 0, cy: 0, size: r, part: true, weights };
+        const m = this.held(h);
+        h.ox = h.tx - m.x; h.oy = h.ty - m.y;
+        this.half(h, hx, hy, r);
+        h.from = { x: holds[0].tx, y: holds[0].ty, stiff: h.stiff };
+        this.grabs.set(h.id, h);
+      }
+    }
+  }
+
+  /** A desk grip after a merge lets the liquid be until the finger pulls back, and then holds against it. */
+  private resist(g: Hold, from: NonNullable<Hold['from']>) {
+    const f = this.grabs.get(g.owner!);
+    if (!f) return;
+    const h = this.held(g), m = this.held(f);
+    const x = h.x + g.cx - m.x - f.cx, y = h.y + g.cy - m.y - f.cy, l = Math.max(Math.hypot(x, y), 1);
+    const back = ((from.x - f.tx) * x + (from.y - f.ty) * y) / l;
+    if (back <= 0) { from.x = f.tx; from.y = f.ty; }
+    g.stiff = from.stiff * smooth(3, 18, back);
+    if (g.stiff > 0) return;
+    g.tx = h.x + g.ox; g.ty = h.y + g.oy;
+  }
+
+  /** Narrows a hold to the half of a fresh merge around (x, y) that was a drop of radius r. */
+  private half(g: Hold, x: number, y: number, r: number) {
+    const m = this.held(g);
+    g.size = 0.7 * r; g.part = true;
+    g.cx = x - m.x; g.cy = y - m.y;
   }
 
   /** Adds points around (x, y) until the outline there is as fine as it gets. */
@@ -1039,7 +1249,7 @@ export class World {
       const mix = (u: number, w: number) => u + (w - u) * t;
       const v: Vertex = {
         x: mix(a.x, b.x), y: mix(a.y, b.y), vx: mix(a.vx, b.vx), vy: mix(a.vy, b.vy), f: mix(a.f, b.f),
-        nx: a.nx, ny: a.ny, m: a.m, w: a.w, co: 0, cu: 0, ck: 0, on: false,
+        nx: a.nx, ny: a.ny, m: a.m, w: a.w, co: 0, cu: 0, ck: 0, on: false, pl: 0,
       };
       return { v, next: b };
     };
@@ -1052,14 +1262,14 @@ export class World {
   }
 
   /** Drops that touch without joining press on each other's outline. */
-  private lean(A: Drop, B: Drop, touches: Touch[]) {
+  private lean(A: Drop, B: Drop, touches: Touch[], gap: number) {
     const a = A.r / (A.r + B.r);
     for (const { v, u, w, s, d, onA } of touches) {
       // The surface they share moves at a speed between theirs, nearer the heavier one's.
       const vu = v.vx * v.nx + v.vy * v.ny;
       const vo = (u.vx * (1 - s) + w.vx * s) * v.nx + (u.vy * (1 - s) + w.vy * s) * v.ny;
       const k = onA ? a : 1 - a;
-      lean(v, onA ? A.r : B.r, TOUCH - d, vu * k + vo * (1 - k), true);
+      lean(v, onA ? A.r : B.r, gap - d, vu * k + vo * (1 - k), true);
     }
   }
 
@@ -1069,9 +1279,9 @@ export class World {
     let ax = 0, ay = 0;
     if (!holds.some((g) => g.id >= 0) && !this.reducedMotion && p.drift > 0) {
       const t = this.time * 0.13;
-      const q = 0.006;
-      ax = (Math.sin(d.y * q + t * 1.7 + d.hue * 6.28) + Math.sin((d.x + d.y) * q * 0.7 - t)) * p.drift * 9;
-      ay = (Math.cos(d.x * q - t * 1.3 + d.hue * 3.1) + Math.cos((d.x - d.y) * q * 0.6 + t * 0.8)) * p.drift * 9;
+      const q = 0.006, e = d.lead;
+      ax = (Math.sin(e.y * q + t * 1.7 + e.hue * 6.28) + Math.sin((e.x + e.y) * q * 0.7 - t)) * p.drift * 9;
+      ay = (Math.cos(e.x * q - t * 1.3 + e.hue * 3.1) + Math.cos((e.x - e.y) * q * 0.6 + t * 0.8)) * p.drift * 9;
     }
     // A drop at rest in its own shape only glides: no solve, and nothing that could make it tremble.
     if (d.calm >= CALM) {
@@ -1096,30 +1306,43 @@ export class World {
       const [tx, ty] = this.within(d, g.tx - g.ox, g.ty - g.oy, Math.min(0.85 * d.r, 0.6 * g.size));
       const px = (k * (tx - h.x) + c * (g.mx - h.vx)) / den;
       const py = (k * (ty - h.y) + c * (g.my - h.vy)) / den;
-      const f = g.size < Infinity ? firm / Math.max(Math.hypot(px, py) * g.size, firm) : 1;
+      const force = Math.hypot(px, py), most = (p.press * sigma) / (d.r * d.r * Math.max(d.load, 1e-3));
+      const f = Math.min(g.part ? firm / Math.max(force * g.size, firm) : 1, g.id >= 0 ? most / Math.max(force, most) : 1);
       // A finger far ahead of its drop does not yank it past the top speed.
       const nx = h.vx + px * f * dt, ny = h.vy + py * f * dt;
       const q = Math.min(1, TOP / Math.max(Math.hypot(nx, ny), 1));
       return { g, h, ax: (nx * q - h.vx) / dt, ay: (ny * q - h.vy) / dt };
     });
+    // A quick drop stretches along its way: `long` of its radius, held against tension, which pulls it
+    // round again (as the wobble it is) when it slows down or hits something.
+    const v2 = d.vx * d.vx + d.vy * d.vy;
+    const long = this.reducedMotion ? 0 : 0.35 * p.jelly * (1 - d.load);
+    let far = 0;
+    if (long > 0 && v2 > 100) for (const v of d.loops[0]) far = Math.max(far, Math.hypot(v.x - d.x, v.y - d.y));
+    const s = ((1 - smooth(long + 0.1, long + 0.35, far / d.r - 1)) * long * 6 * sigma) / (d.r * (d.r + soft) ** 2) / (v2 + 700 * 700);
+    const sx = (s * (d.vx * d.vx - d.vy * d.vy)) / 2, sy = s * d.vx * d.vy;
     const field = (x: number, y: number) => {
-      let f = ax * (x - d.x) + ay * (y - d.y);
+      const qx = x - d.x, qy = y - d.y;
+      let f = ax * qx + ay * qy + sx * (qx * qx - qy * qy) + 2 * sy * qx * qy;
       for (const { g, h, ax: gx, ay: gy } of pulls) {
         f += lumpField(x - h.x - g.cx, y - h.y - g.cy, g.size, gx, gy);
       }
       return f;
     };
+    // Drawn out, thick liquid also gets thinner, or honey would never let go.
+    // (No more pressure than a step can follow: a liquid of high tension needs little help.)
+    const give = Math.min(p.tear * this.stretch(d, holds, sigma), HELP / sigma);
     this.forces.sigma = sigma;
-    this.forces.nu = nu;
-    this.forces.pinch = p.pinch;
+    this.forces.nu = nu / (1 + 0.5 * give);
+    this.forces.pinch = p.pinch * (1 + give) * (1 - d.snap);
     this.forces.soft = soft;
-    this.forces.drag = p.friction + 10 * smooth(1200, TOP, Math.hypot(d.vx, d.vy));
+    this.forces.drag = p.friction + this.brace(d) + 10 * smooth(1200, TOP, Math.hypot(d.vx, d.vy));
     this.forces.ux = d.vx;
     this.forces.uy = d.vy;
     this.forces.quick = quick;
     this.forces.field = field;
     const outer = d.loops[0], body = [outer];
-    const before = loopArea(outer);
+    const before = loopArea(outer), was = outer.map((v) => [v.x, v.y]);
     const ok = flow(body, dt, this.forces);
     if (!ok || Math.abs(loopArea(outer) - before) > 0.05 * d.shown + 20) {
       // Rare: a scrap torn thin, or a very rough throw. It rounds up as one body, smoothly.
@@ -1136,13 +1359,31 @@ export class World {
     let len = 0;
     for (const v of outer) len += v.m;
     const fix = clamp((d.shown - d.outlineArea()) / Math.max(len, 1), -1, 1);
-    let stir = 0;
-    for (const v of outer) {
-      v.x += v.nx * fix; v.y += v.ny * fix;
-      stir = Math.max(stir, Math.hypot(v.vx - ux, v.vy - uy));
-    }
+    for (const v of outer) { v.x += v.nx * fix; v.y += v.ny * fix; }
     d.settle(x, y, ux, uy);
-    d.calm = stir < 0.6 && !holds.length ? d.calm + dt : 0;
+    // How fast the shape itself changes: sliding of points along it is nothing to see.
+    let stir = 0;
+    outer.forEach((v, i) => { stir = Math.max(stir, Math.abs(((v.x - was[i][0]) / dt - ux) * v.nx + ((v.y - was[i][1]) / dt - uy) * v.ny)); });
+    d.calm = stir < (d.load > 0.01 ? 1.5 : 0.6) && !holds.length ? d.calm + dt : 0;
+  }
+
+  /**
+   * How much a pull helps the neck give way: from 0 up to 1 as the drop is drawn out past the length
+   * two drops have that just joined, more when it is yanked. While a merge is young, pulling back
+   * out counts from the start.
+   */
+  private stretch(d: Drop, holds: Hold[], sigma: number): number {
+    let far = 0, out = 0, fast = 0;
+    for (const g of holds) if (g.part) {
+      if (!far) for (const v of d.loops[0]) far = Math.max(far, Math.hypot(v.x - d.x, v.y - d.y) / d.r);
+      const h = this.held(g), x = h.x + g.cx - d.x, y = h.y + g.cy - d.y;
+      const away = ((h.vx - d.vx) * x + (h.vy - d.vy) * y) / Math.max(Math.hypot(x, y), 1);
+      fast = Math.max(fast, away);
+      if (g.id >= 0) out = Math.max(out, smooth(0, 60, away) * smooth(0, 0.3, d.young));
+    }
+    // Against the speed at which tension closes a neck by itself.
+    const yank = Math.min((YANK * fast) / Math.sqrt(sigma / d.r), 3);
+    return Math.max(smooth(1.4, 1.8, far), out * smooth(1.05, 1.3, far)) * (1 + yank);
   }
 
   /** Where a drop pulled towards (x, y) can get, keeping `gap` from every wall: a finger presses it
@@ -1164,7 +1405,7 @@ export class World {
   /** A bead moves as one body and rounds up smoothly from whatever shape it broke off in. */
   private bead(d: Drop, dt: number, ax: number, ay: number, holds: Hold[]) {
     const p = this.params;
-    const f = Math.exp(-p.friction * dt);
+    const f = Math.exp(-(p.friction + this.brace(d)) * dt);
     let vx = (d.vx + ax * dt) * f, vy = (d.vy + ay * dt) * f;
     for (const g of holds) {
       const w = 2 * Math.PI * p.dragStiffness;
@@ -1237,7 +1478,7 @@ export class World {
       const vn = v.vx * nx + v.vy * ny;
       if (depth - vn * dt < 0) return;
       d.calm = 0;
-      if (-(v.nx * nx + v.ny * ny) > 0.15) lean(v, d.r, depth, 0, false);
+      if (-(v.nx * nx + v.ny * ny) > 0.15) { lean(v, d.r, depth, 0, false); d.load = 1; }
     };
     d.each((v) => {
       stop(v, 1, 0, -v.x);
@@ -1311,7 +1552,20 @@ export class World {
         }
         if (k > open && g < MAX_GROUPS) group(open, k);
       }
-      items.push({ start, count: k - start, first, groups: g - first, x0: d.x0, y0: d.y0, x1: d.x1, y1: d.y1, liftR: Math.max(d.liftR, 1), rise: smooth(0, 1, d.shown / d.area), hue: d.hue });
+      items.push({ start, count: k - start, first, groups: g - first, x0: d.x0, y0: d.y0, x1: d.x1, y1: d.y1, liftR: Math.max(d.liftR, 1), rise: smooth(0, 1, d.shown / d.area), hue: d.hue, mate: null, join: 0 });
+    }
+    // Drops about to join take on the look of the drop they will be, each with the neighbour it is
+    // closest to joining.
+    for (const q of [...this.pairs.values()].sort((a, b) => b.gone - a.gone)) {
+      const i = this.drops.indexOf(q.a), j = this.drops.indexOf(q.b);
+      if (q.gone <= 0 || i < 0 || j < 0 || items[i].mate || items[j].mate) continue;
+      const A = items[i], B = items[j];
+      // The crease is as wide as 1 - k, so it narrows evenly to nothing.
+      const k = 1 - (1 - q.gone) ** 2;
+      const r = Math.max((q.a.liftR * q.a.area + q.b.liftR * q.b.area) / (q.a.area + q.b.area), 1);
+      const hue = q.a.area >= q.b.area ? A.hue : B.hue;
+      A.mate = B; B.mate = A;
+      for (const o of [A, B]) { o.join = k; o.liftR += (r - o.liftR) * k; o.hue += (hue - o.hue) * k; }
     }
     return items;
   }

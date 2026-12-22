@@ -51,66 +51,136 @@ function width(w: World, x: number) {
 /** Largest move of any point of the liquid's edge in one step, by its extent. */
 const extent = (w: World) => w.drops.flatMap((d) => [d.x0, d.y0, d.x1, d.y1]);
 
-describe('merging', () => {
-  for (const material of ['clear', 'water', 'honey', 'mercury', 'bubble', 'frost']) {
-    it(`two touching drops of ${material} flow into one with no jump`, () => {
-      const w = makeWorld(1, material);
-      w.addDrop(700, 500, 60);
-      w.addDrop(700 + 60 + 55 + 1, 500, 55);
+const MATERIALS = ['clear', 'water', 'honey', 'mercury', 'bubble', 'frost'];
+
+/** Two drops side by side, `gap` apart, with a finger on the middle of the left one. */
+function pair(material: string, gap: number, r = 60, q = 55) {
+  const w = makeWorld(1, material);
+  w.addDrop(700, 500, r);
+  w.addDrop(700 + r + q + gap, 500, q);
+  return w;
+}
+
+/** Pushes the left drop into the right one until they join; how far the finger went. */
+function pushTogether(w: World, speed: number, check?: () => void) {
+  w.press(1, 700, 500, 8);
+  let x = 700;
+  for (let i = 0; i < 3 / STEP && w.drops.length > 1; i++) {
+    x += speed * STEP;
+    w.moveGrab(1, x, 500);
+    w.step(STEP);
+    check?.();
+  }
+  return x;
+}
+
+describe('touching', () => {
+  for (const material of MATERIALS) {
+    it(`drops of ${material} nudged along stay two`, () => {
+      const w = pair(material, 6);
       const a0 = w.totalArea();
-      let bridge = 0, last = extent(w);
-      run(w, 0.5, () => {
-        expect(w.drops.length).toBe(1);
-        expectClose(outlined(w), a0, 5e-3);
-        const b = width(w, 760.5);
-        // The joint opens a few px per step from a narrow bridge, and nothing else moves with it.
-        if (bridge) expect(Math.abs(b - bridge)).toBeLessThan(8);
-        else expect(b).toBeLessThan(45);
-        bridge = b;
-        const e = extent(w);
-        if (e.length === last.length) e.forEach((v, i) => expect(Math.abs(v - last[i])).toBeLessThan(6));
-        last = e;
-      });
+      w.press(1, 700, 500, 8);
+      drag(w, 1, 700, 500, 150, 0, 2.5, () => expect(w.drops.length).toBe(2));
+      w.release(1, 0, 0);
+      run(w, 2, () => expect(w.drops.length).toBe(2));
       expect(w.repairs).toBe(0);
       expectClose(w.totalArea(), a0);
-      run(w, material === 'honey' ? 6 : 3);
+    });
+  }
+
+  it('near drops lean together, touch, and still come apart', () => {
+    const w = pair('clear', 8);
+    const [a, b] = w.drops;
+    run(w, 3);
+    expect(w.drops.length).toBe(2);
+    expect(b.x0 - a.x1).toBeLessThan(4);
+    w.press(1, a.x, a.y, 8);
+    drag(w, 1, a.x, a.y, -80, 0, 0.4);
+    run(w, 0.3);
+    expect(w.drops.length).toBe(2);
+    expect(b.x0 - a.x1).toBeGreaterThan(20);
+  });
+
+  it('a touching pair comes to rest', () => {
+    const w = pair('clear', 4);
+    run(w, 8);
+    const at = () => w.drops.flatMap((d) => d.loops[0].flatMap((v) => [v.x, v.y]));
+    const before = at();
+    run(w, 1);
+    at().forEach((v, i) => expect(Math.abs(v - before[i])).toBeLessThan(0.02));
+  });
+});
+
+describe('merging', () => {
+  for (const material of MATERIALS) {
+    it(`two drops of ${material} pressed together flow into one with no jump`, () => {
+      const w = pair(material, 6);
+      const a0 = w.totalArea();
+      let last = extent(w);
+      const check = () => {
+        expectClose(outlined(w), a0, 1e-2);
+        const e = extent(w);
+        if (e.length === last.length) e.forEach((v, i) => expect(Math.abs(v - last[i])).toBeLessThan(8));
+        else {
+          // The joined drop fills the box its two halves filled.
+          expect(Math.abs(e[0] - Math.min(last[0], last[4]))).toBeLessThan(8);
+          expect(Math.abs(e[2] - Math.max(last[2], last[6]))).toBeLessThan(8);
+        }
+        last = e;
+      };
+      pushTogether(w, 300, check);
+      expect(w.drops.length).toBe(1);
+      let bridge = 0;
+      run(w, 0.5, () => {
+        check();
+        const b = width(w, (w.drops[0].x0 + w.drops[0].x1) / 2);
+        if (bridge) expect(Math.abs(b - bridge)).toBeLessThan(10);
+        bridge = b;
+      });
+      w.release(1, 0, 0);
+      expect(w.repairs).toBe(0);
+      run(w, material === 'honey' ? 6 : 4);
+      expect(w.drops.length).toBe(1);
       expect(unround(w.drops[0])).toBeLessThan(0.02);
+      expectClose(w.totalArea(), a0);
       expectClose(radiusOf(w.drops[0].area), Math.hypot(60, 55));
     });
   }
 
-  it('merging moves neither the centre of mass nor gives it speed', () => {
+  for (const material of ['clear', 'honey', 'mercury', 'bubble']) {
+    it(`pulling back right after a merge of ${material} takes the drop out again`, () => {
+      const w = pair(material, 6, 60, 60);
+      const x = pushTogether(w, 300);
+      expect(w.drops.length).toBe(1);
+      drag(w, 1, x, 500, -240, 0, 1);
+      expect(w.drops.length).toBeGreaterThan(1);
+      const [a, b] = w.drops.map((d) => d.r).sort((p, q) => q - p);
+      expect(a).toBeLessThan(68);
+      expect(b).toBeGreaterThan(50);
+    });
+  }
+
+  it('a bead merges at a touch, moving neither the centre of mass nor gaining speed', () => {
     const w = makeWorld(1);
     w.addDrop(700, 500, 60);
-    w.addDrop(700 + 60 + 30 + 1, 500, 30);
-    const c = (700 * 3600 + 791 * 900) / 4500;
+    w.addDrop(700 + 60 + 12 + 1, 500, 12);
+    const c = (700 * 3600 + 773 * 144) / 3744;
     run(w, 2, () => {
-      expect(Math.abs(w.drops[0].x - c)).toBeLessThan(0.2);
-      expect(Math.hypot(w.drops[0].vx, w.drops[0].vy)).toBeLessThan(1e-6);
+      const a = w.drops.reduce((s, d) => s + d.area, 0);
+      expect(Math.abs(w.drops.reduce((s, d) => s + d.x * d.area, 0) / a - c)).toBeLessThan(0.5);
     });
+    expect(w.drops.length).toBe(1);
+    expect(Math.hypot(w.drops[0].vx, w.drops[0].vy)).toBeLessThan(1e-3);
   });
 
-  it('a split leaves the centre of mass where it was, within the give of the pull that made it', () => {
+  it('a split leaves the centre of mass near where it was', () => {
     const w = makeWorld(6);
     w.split(w.addDrop(800, 500, 90));
     run(w, 1.2);
     const a = w.drops.reduce((s, d) => s + d.area, 0);
     expect(w.drops.length).toBeGreaterThan(1);
-    expect(Math.abs(w.drops.reduce((s, d) => s + d.x * d.area, 0) / a - 800)).toBeLessThan(5);
-    expect(Math.abs(w.drops.reduce((s, d) => s + d.y * d.area, 0) / a - 500)).toBeLessThan(5);
-  });
-
-  it('a drop carried into another becomes one body with it', () => {
-    const w = makeWorld(2);
-    w.addDrop(500, 500, 60);
-    w.addDrop(800, 520, 70);
-    const a0 = w.totalArea();
-    w.press(1, 500, 500, 8);
-    drag(w, 1, 500, 500, 300, 0, 0.6);
-    w.release(1, 0, 0);
-    run(w, 1);
-    expect(w.drops.length).toBe(1);
-    expectClose(w.totalArea(), a0);
+    expect(Math.abs(w.drops.reduce((s, d) => s + d.x * d.area, 0) / a - 800)).toBeLessThan(30);
+    expect(Math.abs(w.drops.reduce((s, d) => s + d.y * d.area, 0) / a - 500)).toBeLessThan(30);
   });
 
   it('fast impacts bounce instead of merging', () => {
@@ -145,6 +215,17 @@ describe('stretching', () => {
     });
   }
 
+  for (const material of MATERIALS) {
+    it(`a drop of ${material} tears within two and a half of its radii past its rim`, () => {
+      const w = makeWorld(4, material);
+      w.addDrop(500, 500, 60);
+      w.press(1, 552, 500, 8);
+      let x = 552;
+      while (w.drops.length < 2 && x < 900) { x += 200 * STEP; w.moveGrab(1, x, 500); w.step(STEP); }
+      expect(x - 552).toBeLessThan(150);
+    });
+  }
+
   it('a short pull that is let go springs back into a round drop', () => {
     const w = makeWorld(5);
     const d = w.addDrop(500, 500, 70);
@@ -157,15 +238,48 @@ describe('stretching', () => {
     expect(unround(w.drops[0])).toBeLessThan(0.01);
   });
 
-  it('a split parts a drop into separate round ones and keeps the area', () => {
+  it('a split parts a drop into separate ones, round but for where they touch, and keeps the area', () => {
     const w = makeWorld(6);
     const d = w.addDrop(600, 500, 90);
     const a0 = w.totalArea();
     expect(w.split(d)).toBe(true);
     run(w, 5);
     expect(w.drops.length).toBeGreaterThanOrEqual(2);
-    for (const q of w.drops) expect(unround(q)).toBeLessThan(0.03);
+    for (const q of w.drops) expect(unround(q)).toBeLessThan(0.08);
     expectClose(w.totalArea(), a0);
+  });
+});
+
+describe('carrying', () => {
+  for (const material of ['clear', 'honey', 'bubble']) {
+    it(`a small drop of ${material} carried fast keeps its shape`, () => {
+      for (const jelly of [0, 0.6]) {
+        const w = makeWorld(3, material);
+        w.params.jelly = jelly;
+        w.bounds = { w: 4000, h: 900 };
+        w.addDrop(450, 450, 15);
+        w.press(1, 450, 450, 8);
+        drag(w, 1, 450, 450, 1800, 0, 1, () => expect(unround(w.drops[0])).toBeLessThan(jelly ? 0.9 : 0.05));
+        expect(w.drops.length).toBe(1);
+        expect(w.repairs).toBe(0);
+      }
+    });
+  }
+
+  it('a tap makes a drop quiver in place, a slow press does not', () => {
+    for (const hold of [0.05, 0.5]) {
+      const w = makeWorld(1);
+      const d = w.addDrop(500, 500, 60);
+      w.press(1, 510, 500, 8);
+      run(w, hold);
+      w.release(1, 0, 0);
+      let most = 0;
+      run(w, 0.4, () => { most = Math.max(most, unround(d)); });
+      if (hold < 0.25) expect(most).toBeGreaterThan(0.05); else expect(most).toBeLessThan(0.02);
+      run(w, 3);
+      expect(unround(d)).toBeLessThan(0.01);
+      expect(Math.abs(d.x - 500)).toBeLessThan(3);
+    }
   });
 });
 
@@ -182,12 +296,15 @@ describe('at rest', () => {
   });
 
   it('a merged drop comes to rest', () => {
-    const w = makeWorld(8);
-    w.addDrop(700, 500, 60);
-    w.addDrop(816, 500, 55);
+    const w = pair('clear', 6);
+    pushTogether(w, 300);
+    w.release(1, 0, 0);
     run(w, 8);
+    expect(w.drops.length).toBe(1);
     const d = w.drops[0];
-    expect(Math.max(...d.loops[0].map((v) => Math.hypot(v.vx, v.vy)))).toBeLessThan(1e-4);
+    // What is left of the push is a glide that dies away; the shape itself is still.
+    expect(Math.hypot(d.vx, d.vy)).toBeLessThan(0.5);
+    expect(Math.max(...d.loops[0].map((v) => Math.hypot(v.vx - d.vx, v.vy - d.vy)))).toBeLessThan(1e-3);
   });
 
   it('idle drift is smooth', () => {

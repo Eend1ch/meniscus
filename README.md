@@ -4,14 +4,14 @@ Liquid-glass drops you can drag, merge and tear. Raw WebGL2 + SDF shaders, no li
 
 **Live:** [eend1ch.github.io/meniscus](https://eend1ch.github.io/meniscus/)
 
-![A glass drop over the Type clock is pulled into a thread that tears, then carried back to merge](docs/hero.gif)
+![A glass drop over the Type clock is pulled into a thread that tears, then carried back and pressed in until it merges](docs/hero.gif)
 
 <sub>Real capture of the app, stepped at 20 fps in headless Chromium with a software GPU (`npm run capture:hero`).</sub>
 
 ## Features
 
 - Glass drops with refraction, spectral dispersion, frost, Fresnel reflections, caustics and soft shadows.
-- Real liquid outlines: drops flow together on contact, neck down and tear when stretched, leave satellites, wobble, squash and bounce. They split on a double tap and glide when flicked. Area is conserved.
+- Real liquid outlines: drops lean on each other as two, join when pressed together, neck down and tear when stretched, leave satellites, wobble, squash and bounce. They split on a double tap and glide when flicked. Area is conserved.
 - Six materials that morph into each other: Clear, Frost, Water, Honey, Mercury and Bubble (thin-film interference).
 - Six backgrounds, each with its own light and dark design: a live typographic clock, a Swiss grid, moiré rings, a halftone aurora, bokeh, and your own photo or camera.
 - A glass toolbar whose menus bud out of their buttons, and which drops bounce off.
@@ -46,7 +46,10 @@ Every push to `main` runs the tests, builds the site and deploys it to GitHub Pa
 | Drag the middle of a drop | Move it; let go to throw it |
 | Drag the edge of a drop | Pull a thread out of it; pull far enough and it tears |
 | Double-click or double-tap a drop | Split it in two |
-| Push drops together | They merge |
+| Nudge a drop against another | They touch and stay two; the pushed one slides along |
+| Press two drops together for about half a second | The film between them thins away and they merge |
+| Pull back right after a merge | Takes the drop out again |
+| Tap a drop | It quivers |
 | Throw a drop across a thread | It cuts it |
 
 | Key | Action |
@@ -74,7 +77,7 @@ Each frame has four passes, all in raw WebGL2 with hand-written GLSL:
 3. **Shadow.** A half-resolution pass draws the shapes shifted by their height, for the soft shadow, the contact line and the focused caustic under each drop.
 4. **Glass.** A height profile turns distance into a curved surface: small drops are domes that magnify what lies under them, large ones flatten into a slab with a rim. Lighting and refraction share that one normal. Refraction samples the background along a few spectral taps (Cauchy dispersion), then adds absorption, scatter, Fresnel reflection of a small studio, a GGX highlight, a rim light, thin-film color and liquid metal. A soft tonemap and dithering finish the frame.
 
-The physics runs at a fixed 120 Hz. Every drop is one closed outline of incompressible liquid. A boundary-element solve on that outline gives the flow inside, driven by surface tension, viscosity, the pinching pressure of thin necks, fingers, walls and other drops. Where two outlines touch, or one gets a few pixels thin, edges are swapped: that is all a merge or a tear is.
+The physics runs at a fixed 120 Hz. Every drop is one closed outline of incompressible liquid. A boundary-element solve on that outline gives the flow inside, driven by surface tension, viscosity, the pinching pressure of thin necks, fingers, walls and other drops. Drops that touch press on each other through a film of air, which thins only while they are held firmly together. When it is gone, or when a neck gets a few pixels thin, edges are swapped: that is all a merge or a tear is.
 
 The toolbar is ordinary HTML for layout, focus and screen readers. WebGL draws the glass under it and follows each element on a damped spring.
 

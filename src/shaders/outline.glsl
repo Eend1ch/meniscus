@@ -8,6 +8,8 @@
 
 uniform sampler2D uSegs;     // outline segments: x0, y0, x1, y1 in CSS px, liquid on the left
 uniform ivec2 uGroups;       // first group and count of this drop; a group is up to 8 segments in a row
+uniform ivec2 uMate;         // the same of the drop it is about to join
+uniform float uJoin;         // how far the film between them is gone
 
 struct Depth {
   float tau;  // 2 / W: positive inside, negative outside
@@ -35,12 +37,10 @@ void addEdge(vec2 a, vec2 b, inout float W, inout vec2 G, inout float near) {
   near = min(near, dot(c, c));
 }
 
-Depth outlineDepth(vec2 p) {
-  float W = 0.0;
-  vec2 G = vec2(0.0);
-  float near = 1e12;
-  int end = uGroups.x + uGroups.y;
-  for (int k = uGroups.x; k < end; k++) {
+// The same for a whole drop.
+void addDrop(ivec2 groups, vec2 p, inout float W, inout vec2 G, inout float near) {
+  int end = groups.x + groups.y;
+  for (int k = groups.x; k < end; k++) {
     vec4 g = seg(SEG_W * SEG_ROWS + k);
     int id = int(g.w + 0.5);
     int i = id >> 4, n = id & 15;
@@ -57,6 +57,21 @@ Depth outlineDepth(vec2 p) {
         addEdge(e.xy - p, e.zw - p, W, G, near);
       }
     }
+  }
+}
+
+Depth outlineDepth(vec2 p) {
+  float W = 0.0;
+  vec2 G = vec2(0.0);
+  float near = 1e12;
+  addDrop(uGroups, p, W, G, near);
+  if (uJoin > 0.0 && W > 0.0) {
+    // The integrals of two drops add up to that of the drop they become, so letting the other one in
+    // by degrees heals the crease between them, and nothing changes at the moment they join.
+    float V = 0.0, none = 0.0;
+    vec2 H = vec2(0.0);
+    addDrop(uMate, p, V, H, none);
+    if (V < 0.0) { W = max(W + uJoin * V, 1e-6); G += uJoin * H; }
   }
   W = abs(W) < 1e-6 ? 1e-6 : W;
   Depth o;

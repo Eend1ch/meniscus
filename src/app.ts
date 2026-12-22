@@ -253,7 +253,7 @@ export class App {
     try { seen = localStorage.getItem(HINT_KEY) === '1'; } catch { /* storage may be blocked */ }
     if (forceHint === '1' || (forceHint !== '0' && !this.frozen && !seen)) {
       const touch = matchMedia('(pointer: coarse)').matches;
-      this.toolbar.showHint(touch ? 'Drag a drop · Pull its edge · Double-tap to split' : 'Drag a drop · Pull its edge · Double-click to split');
+      this.toolbar.showHint(`Pull to tear · Press to merge · Double-${touch ? 'tap' : 'click'} to split`);
       if (forceHint !== '1') this.hintTimer = window.setTimeout(() => this.dismissHint(), 14000);
     }
   }

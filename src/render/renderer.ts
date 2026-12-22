@@ -319,6 +319,8 @@ export class Renderer {
     for (const d of f.drops) {
       dp.f4('uBox', d.x0 - FIELD_MARGIN, d.y0 - FIELD_MARGIN, d.x1 + FIELD_MARGIN, d.y1 + FIELD_MARGIN);
       dp.i2('uGroups', d.first, d.groups);
+      dp.i2('uMate', d.mate?.first ?? 0, d.mate?.groups ?? 0);
+      dp.f1('uJoin', d.join);
       dp.f4('uDrop', d.liftR, d.rise, d.hue, 0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
@@ -350,6 +352,8 @@ export class Renderer {
       ds.f4('uBox', d.x0 - m - ox, d.y0 - m - oy, d.x1 + m - ox, d.y1 + m - oy);
       ds.f2('uLift', ox, oy);
       ds.i2('uGroups', d.first, d.groups);
+      ds.i2('uMate', d.mate?.first ?? 0, d.mate?.groups ?? 0);
+      ds.f1('uJoin', d.join);
       ds.f4('uDrop', d.liftR, d.rise, 0, 0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }

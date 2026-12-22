@@ -88,8 +88,24 @@ Each entry: what was decided, then why.
   Why: it goes through the same neck and tear as a finger would, and the halves do not fly to the walls.
 - **The first background, "Type", is a giant live clock with graduations and meniscus copy.**
   Why: big high-contrast shapes show lensing best, and the clock keeps the page alive.
-- **Slow contact coalesces; an impact faster than `bounceSpeed` (560 px/s for Clear) bounces with squash. Friction 0.85/s and bounciness 0.62 by default.**
-  Why: drops feel elastic when thrown and viscous when nudged; with the old friction and bounce they stopped short and stuck like objects.
+- **Touching drops stay two. A film of air between them thins only while they are pressed flat (`firm`), for `airFilm` seconds in all, and heals in 0.3 s when let go; beads under 14 px still join at a touch.**
+  Why: the owner found drops joined too easily. Pushing at 60 px/s now slides a drop along, and about half a second of pressing joins it, in every material.
+- **A pushed drop meets desk friction set so it gives way at one speed (`shove`), whatever its liquid or size.**
+  Why: without it mercury flew off a finger that honey merged under; the force needed to join is now the same everywhere.
+- **Near drops attract across `reach` by a suction on their facing sides, which fades with the gap and with speed.**
+  Why: they lean in and rest against each other as foam does, and a small pull (about 30 px) parts them.
+- **For `undo` seconds after a merge, pulling back takes the drop out again: the finger keeps its own half and the desk holds the other.**
+  Why: a merge made by accident should not cost a long tug of war.
+- **A pull squeezes the neck harder and thins the liquid (`tear`), more so when quick; right after the break that squeeze is off for 0.1 s.**
+  Why: tearing took up to 830 px in honey and now takes 80 to 190 px in all materials; the pause stops the recoil from biting into the drop.
+- **Impacts pass momentum on as whole drops and resting neighbours fall asleep as a group (`knock`, `rub`, `cluster`).**
+  Why: thrown drops behave like soft billiard balls instead of fusing, and heaps do not tremble. This replaces `bounceSpeed`.
+- **The flow is solved in a frame that travels with the drop.**
+  Why: on the page's frame a small drop carried at 1200 px/s lost its shape to rounding, since its travel dwarfed what tension moves.
+- **Quick drops stretch along their way (`jelly`) and a tap makes one quiver (`tap`); reduced motion turns the first off and the second down.**
+  Why: feedback for the two commonest gestures.
+- **While the film thins, each drop's glass depth takes in its neighbour's outline integral, by 1 - (1 - gone)^2.**
+  Why: at 1 it is exactly the joined drop's depth, so the crease heals evenly and the merge itself changes nothing on screen.
 - **The opening composition is a hero drop plus two companions on a diagonal.**
   Why: it shows at once that these are separate drops that can merge, while the type stays readable.
 - **The companions keep out of the Type poster's reading line, its captions and paragraph, and out of the hero's reach.**
@@ -191,8 +207,8 @@ Each entry: what was decided, then why.
   Why: both are undefined in GLSL and Metal; Mesa returns NaN for pow, and real GPUs need not agree with what was tested.
 - **The fallback honours `clock` and `freeze` like the WebGL poster.**
   Why: captures of both paths show the same time.
-- **The README hero is a real capture: the Type poster in dark, a drop pulled into a thread that tears and is carried back to merge.**
-  Why: no invented media. It is stepped at 20 fps (`scripts/capture-hero.mjs`), shares one palette with Floyd-Steinberg dithering, and its last 0.4 s cross-fades into the first frame; the return point lands the drop within 5 px of its start.
+- **The README hero is a real capture: the Type poster in dark, a drop pulled into a thread that tears, then carried back and pressed in until it merges.**
+  Why: no invented media. It is stepped at 20 fps (`scripts/capture-hero.mjs`), shares one palette with Floyd-Steinberg dithering, and its last 0.4 s cross-fades into the first frame; the return point lands the drop within a few px of its start.
 - **The gallery stills are tiles of the final Chromium verification captures.**
   Why: real output of the production build, not mock-ups.
 - **Float render targets are required; a WebGL2 device without them gets the CSS version with its own message.**
